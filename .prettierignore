@@ -1,0 +1,4 @@
+dist/
+drizzle/
+data/
+package-lock.json

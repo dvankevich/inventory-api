@@ -1,0 +1,51 @@
+import { eq } from "drizzle-orm";
+import express, { Router } from "express";
+import type { Db } from "../db/client.js";
+import { employees } from "../db/schema.js";
+import { normalizeUsername } from "../employees.js";
+import { sendError } from "../errors.js";
+import { verifyPassword } from "../passwords.js";
+import { createSession } from "../sessions.js";
+
+export function loginRouter(db: Db) {
+  const router = Router();
+
+  router.post("/login", express.json(), async (req, res) => {
+    const { username, password, mode } = req.body ?? {};
+    if (typeof username !== "string" || typeof password !== "string") {
+      sendError(
+        res,
+        400,
+        "invalid_input",
+        "username and password must be strings",
+      );
+      return;
+    }
+    if (mode !== "bearer") {
+      sendError(res, 400, "invalid_input", 'mode must be "bearer"');
+      return;
+    }
+
+    const employee = db
+      .select()
+      .from(employees)
+      .where(eq(employees.username, normalizeUsername(username)))
+      .get();
+    // One path for every failure, so that neither the response nor its timing
+    // reveals whether the username exists or is deactivated.
+    const matches = await verifyPassword(password, employee?.passwordHash);
+    if (!employee || !employee.active || !matches) {
+      sendError(
+        res,
+        401,
+        "invalid_credentials",
+        "Invalid username or password",
+      );
+      return;
+    }
+
+    res.status(200).json({ token: createSession(db, employee.id) });
+  });
+
+  return router;
+}

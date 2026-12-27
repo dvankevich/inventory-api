@@ -32,11 +32,14 @@ Environment variables, read from the process environment or from `.env` if it ex
 | `PORT`               | `3000`                    | Port the HTTP server listens on                                                                              |
 | `DATABASE_PATH`      | `./data/inventory.db`     | Path to the SQLite file                                                                                      |
 | `PUBLIC_ORIGIN`      | `http://localhost:<PORT>` | Origin of the web client; see [Browsers](#browsers)                                                          |
+| `TRUSTED_PROXY`      | `loopback`                | Reverse proxies that report the client address; see [Login limits](#login-limits)                            |
 | `ADMIN_USERNAME`     | none                      | Username of the initial administrator: 3 to 32 Latin letters, digits, `.`, `_` and `-`; stored in lower case |
 | `ADMIN_PASSWORD`     | none                      | Password of the initial administrator: 12 to 128 characters                                                  |
 | `ADMIN_DISPLAY_NAME` | none                      | Display name of the initial administrator; must not be blank                                                 |
 
 `PUBLIC_ORIGIN` must be written exactly as browsers send it: `http` or `https`, a host in lower case, a port only if it is not the default one, and no path or trailing slash, for example `https://inventory.example`. The server exits with an error if it is not.
+
+`TRUSTED_PROXY` is a comma-separated list of IP addresses, subnets such as `10.0.0.0/8`, and the names `loopback`, `linklocal` and `uniquelocal`. The server exits with an error if it is anything else.
 
 The `ADMIN_*` variables are required while the database has no employees. If any is missing or invalid, the server exits with an error that names it. Once an employee exists they are ignored, even if they change, so `ADMIN_PASSWORD` can be removed after the first start.
 
@@ -82,6 +85,19 @@ The cookie is `HttpOnly; Secure; SameSite=Lax; Path=/`, so page scripts cannot r
 
 To refuse requests forged by other sites, the `Origin` header must equal `PUBLIC_ORIGIN` for login in cookie mode and for every request authenticated by the cookie, except `GET`, `HEAD` and `OPTIONS`. If it differs or is missing, the response is `403` with code `invalid_origin`. The web client must therefore be on the same origin as the API. Bearer requests and login in bearer mode are not checked.
 
+#### Login limits
+
+To slow down password guessing, failed logins are counted over 15 minutes, starting from the first attempt, failed or not:
+
+| Counted per                               | Failed logins allowed |
+| ----------------------------------------- | --------------------- |
+| username (in any case) and client address | 10                    |
+| client address                            | 100                   |
+
+After that, further attempts get `429`, even with the right password, until the 15 minutes are over. Only responses with `401` count: successful logins, invalid requests and attempts already refused with `429` do not. An attempt also counts while its password is being checked, so many logins at the same moment can be refused even if all are correct, and a login that the client abandons before the response stays counted. The counters are in memory, so a restart resets them.
+
+The client address is that of the connection. If the connection comes from a proxy listed in `TRUSTED_PROXY`, the address is taken from the `X-Forwarded-For` header, to which the proxy must add the address without a port. The default covers a proxy on the same machine. If the proxy runs elsewhere, for example in another container, set `TRUSTED_PROXY` to its address; otherwise all clients share the proxy's address and its limits. List only proxies you control: anyone else could make up client addresses and get around the limits. For IPv6 the client's /56 network counts as its address.
+
 ### `GET /health`
 
 - `200 {"status":"ok","db":"ok"}` when the server is running and the database answers.
@@ -101,6 +117,7 @@ curl localhost:3000/login -H 'Content-Type: application/json' \
 - `400` with code `invalid_input` when the body is invalid.
 - `403` with code `invalid_origin` in cookie mode when `Origin` is not `PUBLIC_ORIGIN`.
 - `401` with code `invalid_credentials` when the employee cannot sign in. The response does not say why.
+- `429` with code `too_many_attempts` after too many failed logins; see [Login limits](#login-limits). `Retry-After` gives the number of seconds to wait.
 
 An employee can have several sessions at once, in either mode.
 
@@ -126,6 +143,7 @@ src/
   config.ts       environment variables
   errors.ts       error responses, 404 and error handlers
   authentication.ts         requires a valid token
+  login-limits.ts           limits failed logins
   origin.ts                 refuses requests from other origins
   session-cookie.ts         the cookie that holds a browser's token
   employees.ts              employee data and its rules

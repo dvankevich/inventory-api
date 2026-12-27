@@ -4,7 +4,7 @@ import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { Db } from "../src/db/client.js";
 import { createInitialAdministrator } from "../src/initial-administrator.js";
-import { administrator, openTestDb, publicOrigin, signIn } from "./helpers.js";
+import { administrator, appConfig, openTestDb, signIn } from "./helpers.js";
 
 const env = {
   ADMIN_USERNAME: administrator.username,
@@ -18,7 +18,7 @@ function start(db: Db, env: NodeJS.ProcessEnv) {
 }
 
 async function statusOfMe(db: Db, credentials: typeof administrator) {
-  const app = createApp(db, { publicOrigin });
+  const app = createApp(db, appConfig);
   const token = await signIn(app, credentials);
   const res = await request(app)
     .get("/me")

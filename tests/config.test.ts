@@ -44,3 +44,51 @@ describe("PUBLIC_ORIGIN", () => {
     );
   });
 });
+
+describe("TRUSTED_PROXY", () => {
+  /** Whether the client address comes from the header of a local proxy. */
+  async function trustsLocalProxy(env: NodeJS.ProcessEnv) {
+    const app = createApp(openTestDb(), loadConfig(env));
+    const statuses = [];
+    for (let i = 0; i < 11; i++) {
+      const res = await request(app)
+        .post("/login")
+        .set("X-Forwarded-For", `203.0.113.${i}`)
+        .send({ username: "nobody", password: "wrong", mode: "bearer" });
+      statuses.push(res.status);
+    }
+    return statuses.at(-1) === 401;
+  }
+
+  it.each([
+    [{}, true],
+    [{ TRUSTED_PROXY: "loopback" }, true],
+    [{ TRUSTED_PROXY: "10.0.0.1, 127.0.0.0/8" }, true],
+    [{ TRUSTED_PROXY: "10.0.0.1" }, false],
+    [{ TRUSTED_PROXY: "uniquelocal,fd00::/8" }, false],
+  ])("with %j trusts a local proxy: %s", async (env, expected) => {
+    expect(await trustsLocalProxy(env)).toBe(expected);
+  });
+
+  it.each([
+    "",
+    "true",
+    // Express would read a number of proxies as an address.
+    "1",
+    "proxy.example",
+    "10.0.0.1,",
+    "10.0.0.0/33",
+    "10.0.0.0/0",
+    "10.0.0.0/x",
+    "fd00::/129",
+    "loopback/8",
+    // Express rejects these or never matches them.
+    "::1.2.3.4",
+    "::ffff:10.0.0.0/8",
+    "fe80::1%a-b",
+  ])("rejects %j", (value) => {
+    expect(() => loadConfig({ TRUSTED_PROXY: value })).toThrow(
+      /^TRUSTED_PROXY must be /,
+    );
+  });
+});

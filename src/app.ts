@@ -10,9 +10,10 @@ import { meRouter } from "./routes/me.js";
 
 export function createApp(
   db: Db,
-  { publicOrigin }: Pick<Config, "publicOrigin">,
+  { publicOrigin, trustedProxy }: Pick<Config, "publicOrigin" | "trustedProxy">,
 ) {
   const app = express();
+  app.set("trust proxy", trustedProxy);
   // The only public routes. Naming the method here keeps every other method on
   // these paths, OPTIONS included, behind authentication.
   app.get("/health", healthRouter(db));

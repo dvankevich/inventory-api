@@ -19,11 +19,14 @@ export const administrator = {
 
 export const publicOrigin = "https://inventory.example";
 
+/** Settings for tests that do not depend on them. */
+export const appConfig = { publicOrigin, trustedProxy: ["loopback"] };
+
 /** Creates the app over a database that has only the initial administrator. */
-export async function createTestApp() {
+export async function createTestApp(config: Partial<typeof appConfig> = {}) {
   const db = openTestDb();
   await createInitialAdministrator(db, administrator);
-  return createApp(db, { publicOrigin });
+  return createApp(db, { ...appConfig, ...config });
 }
 
 /** Signs in and returns the token. */

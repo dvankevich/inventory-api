@@ -3,6 +3,7 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import {
+  appConfig,
   createTestApp,
   openTestDb,
   publicOrigin,
@@ -24,7 +25,7 @@ describe("requests without a valid token", () => {
     ["options", "/health"],
     ["options", "/login"],
   ] as const)("get 401 from %s %s", async (method, path) => {
-    const app = createApp(openTestDb(), { publicOrigin });
+    const app = createApp(openTestDb(), appConfig);
 
     const res = await request(app)[method](path);
 
@@ -37,7 +38,7 @@ describe("requests without a valid token", () => {
     ["an empty token", "Bearer "],
     ["another scheme", "Basic YWRtaW46cGFzc3dvcmQ="],
   ])("get 401 with %s", async (_name, authorization) => {
-    const app = createApp(openTestDb(), { publicOrigin });
+    const app = createApp(openTestDb(), appConfig);
 
     const res = await request(app)
       .get("/me")

@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 /** Its message names the invalid variables but never contains their values. */
 export class InvalidSettingsError extends Error {}
 
@@ -6,6 +8,8 @@ export interface Config {
   databasePath: string;
   /** The only origin whose requests may use the session cookie. */
   publicOrigin: string;
+  /** The proxies whose `X-Forwarded-For` header gives the client address. */
+  trustedProxy: string[];
   initialAdministrator: InitialAdministratorConfig;
 }
 
@@ -25,6 +29,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       env.PUBLIC_ORIGIN === undefined
         ? localOrigin(port)
         : checkedOrigin(env.PUBLIC_ORIGIN),
+    trustedProxy: checkedProxies(env.TRUSTED_PROXY ?? "loopback"),
     initialAdministrator: {
       username: env.ADMIN_USERNAME,
       password: env.ADMIN_PASSWORD,
@@ -49,4 +54,35 @@ function checkedOrigin(value: string) {
     );
   }
   return value;
+}
+
+/** Splits a comma-separated list of proxies in the notation of Express. */
+function checkedProxies(value: string) {
+  const proxies = value.split(",").map((proxy) => proxy.trim());
+  if (!proxies.every(isProxy)) {
+    throw new InvalidSettingsError(
+      "TRUSTED_PROXY must be a comma-separated list of IP addresses, subnets such as 10.0.0.0/8, or the names loopback, linklocal and uniquelocal",
+    );
+  }
+  return proxies;
+}
+
+function isProxy(value: string) {
+  if (["loopback", "linklocal", "uniquelocal"].includes(value)) {
+    return true;
+  }
+  const [address = "", prefix, ...rest] = value.split("/");
+  const version = isIP(address);
+  if (version === 0 || rest.length > 0) {
+    return false;
+  }
+  // Express rejects some IPv6 addresses with a zone or an embedded IPv4
+  // address, and silently never matches others.
+  if (version === 6 && /[%.]/.test(address)) {
+    return false;
+  }
+  return (
+    prefix === undefined ||
+    (/^[1-9]\d*$/.test(prefix) && Number(prefix) <= (version === 4 ? 32 : 128))
+  );
 }

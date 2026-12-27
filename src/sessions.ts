@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, lte, not, or } from "drizzle-orm";
+import { and, eq, lte, ne, not, or } from "drizzle-orm";
 import type { Db } from "./db/client.js";
 import { employees, sessions } from "./db/schema.js";
 import { type Employee, toEmployee } from "./employees.js";
@@ -37,17 +37,21 @@ function hashToken(token: string) {
 
 /**
  * Starts a session and returns its token, which cannot be recovered later.
- * Returns undefined if the employee is not active: they may have been
- * deactivated after the caller read them. Nothing can run between this check
- * and the insert, because both are synchronous.
+ * Returns undefined if the employee is not active or `passwordHash`, which the
+ * caller has checked, is no longer theirs: both may have changed during that
+ * check. Nothing can run between this check and the insert, because both are
+ * synchronous.
  */
-export function createSession(db: Db, employeeId: number): string | undefined {
+export function createSession(
+  db: Db,
+  { id: employeeId, passwordHash }: { id: number; passwordHash: string },
+): string | undefined {
   const employee = db
-    .select({ active: employees.active })
+    .select({ active: employees.active, passwordHash: employees.passwordHash })
     .from(employees)
     .where(eq(employees.id, employeeId))
     .get();
-  if (!employee?.active) {
+  if (!employee?.active || employee.passwordHash !== passwordHash) {
     return undefined;
   }
   const token = randomBytes(32).toString("base64url");
@@ -101,4 +105,20 @@ export function deleteExpiredSessions(db: Db) {
 
 export function endSession(db: Db, id: number) {
   db.delete(sessions).where(eq(sessions.id, id)).run();
+}
+
+/** Ends the employee's sessions, except the one with the id `except`, if given. */
+export function endSessionsOf(
+  db: Pick<Db, "delete">,
+  employeeId: number,
+  except?: number,
+) {
+  db.delete(sessions)
+    .where(
+      and(
+        eq(sessions.employeeId, employeeId),
+        except === undefined ? undefined : ne(sessions.id, except),
+      ),
+    )
+    .run();
 }

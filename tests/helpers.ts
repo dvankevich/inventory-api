@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import type { Express } from "express";
 import request from "supertest";
 import { createApp } from "../src/app.js";
@@ -88,4 +91,53 @@ export async function useSession(app: Express, token: string) {
     .get("/me")
     .set("Authorization", `Bearer ${token}`);
   return res.status;
+}
+
+/**
+ * Creates the app with an administrator, who is signed in and has id 1, and a
+ * storekeeper, who has id 2.
+ */
+export async function createAppWithStorekeeper() {
+  const app = await createTestApp();
+  const token = await signIn(app);
+  await postEmployee(app, token, storekeeper);
+  return { app, token };
+}
+
+/**
+ * Sends a request whose body arrives only after `meanwhile` has finished, and
+ * returns the response status.
+ */
+export async function sendSlowly(
+  app: Express,
+  token: string,
+  { method, path, body }: { method: string; path: string; body: object },
+  meanwhile: () => Promise<unknown>,
+) {
+  const server = http.createServer(app).listen(0);
+  try {
+    await once(server, "listening");
+    const req = http.request({
+      port: (server.address() as AddressInfo).port,
+      method,
+      path,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Expect: "100-continue",
+      },
+    });
+    const response = once(req, "response");
+    req.flushHeaders();
+    // The server answers this and then handles the request up to the point
+    // where it needs the body.
+    await once(req, "continue");
+    await meanwhile();
+    req.end(JSON.stringify(body));
+    const [res] = (await response) as [http.IncomingMessage];
+    res.resume();
+    return res.statusCode;
+  } finally {
+    server.close();
+  }
 }

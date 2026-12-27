@@ -75,7 +75,7 @@ If a request has an `Authorization` header, it alone decides and the cookie is i
 
 Without a valid token every other request, including one to an unknown route, returns `401 {"error":{"code":"unauthenticated","message":"..."}}`.
 
-A session ends when the employee signs out or is deactivated, after 12 hours without use, or 30 days after it was created, whichever comes first. Its token then gives the same `401`. Last use is recorded at most once every 5 minutes, so an idle session can end up to 5 minutes early. Expired sessions are deleted from the database during login.
+A session ends when the employee signs out, is deactivated or gets a new password (see [`POST /me/password`](#post-mepassword) for the exception), after 12 hours without use, or 30 days after it was created, whichever comes first. Its token then gives the same `401`. Last use is recorded at most once every 5 minutes, so an idle session can end up to 5 minutes early. Expired sessions are deleted from the database during login.
 
 #### Roles
 
@@ -133,6 +133,15 @@ An employee can have several sessions at once, in either mode.
 
 - `200 {"id":1,"username":"admin","displayName":"Administrator","role":"administrator","active":true,"createdAt":"2026-01-01T00:00:00.000Z"}` describes the signed-in employee.
 
+### `POST /me/password`
+
+Changes the signed-in employee's own password. Takes a JSON body with `currentPassword` and `newPassword`, which must be 12 to 128 characters.
+
+- `204` when the password is changed. The current session keeps working, and all other sessions of the employee end.
+- `400` with code `invalid_input` when the body is invalid.
+- `403` with code `wrong_password` when `currentPassword` is wrong. Nothing is changed.
+- `429` with code `too_many_attempts` after 10 wrong passwords from one employee within 15 minutes, in any of their sessions, even if `currentPassword` is now right. `Retry-After` gives the number of seconds to wait. The attempts are counted the same way as [failed logins](#login-limits), but separately: they do not affect login.
+
 ### `GET /employees`
 
 Only for administrators.
@@ -179,6 +188,14 @@ A new role applies from the employee's next request, and their sessions go on. D
 
 Employees cannot be deleted, only deactivated.
 
+### `POST /employees/:id/password`
+
+Only for administrators. Resets the password of an employee, for example one who forgot it. Takes a JSON body with `password`, the new one, which must be 12 to 128 characters.
+
+- `204` when the password is set. All sessions of the employee end, including the current one if administrators reset their own password. A deactivated employee stays deactivated.
+- `400` with code `invalid_input` when the body is invalid.
+- `404` with code `employee_not_found` when there is no employee with this `id`.
+
 ### Errors
 
 Unknown routes return `404 {"error":{"code":"not_found","message":"..."}}` to signed-in employees, except that a storekeeper gets `403` under `/employees`; see [Roles](#roles). Requests that cannot be read, such as malformed JSON, return a 4xx status with code `invalid_input`. Unhandled errors return `500 {"error":{"code":"internal","message":"Internal Server Error"}}`.
@@ -193,12 +210,14 @@ src/
   config.ts       environment variables
   errors.ts       error responses, 404 and error handlers
   authentication.ts         requires a valid token or an administrator
-  login-limits.ts           limits failed logins
+  login-limits.ts           limits failed logins and wrong current passwords
   origin.ts                 refuses requests from other origins
   session-cookie.ts         the cookie that holds a browser's token
   employees.ts              employee data and its rules
   initial-administrator.ts  creates the first employee at startup
   passwords.ts              password hashing
+  password-changes.ts       changing and resetting passwords
+  input.ts                  checks the fields of request bodies
   sessions.ts               session tokens and lifetime
   db/client.ts    opens the database and runs migrations
   db/schema.ts    Drizzle table definitions

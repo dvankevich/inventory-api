@@ -67,8 +67,7 @@ export function loginRouter(db: Db, publicOrigin: string) {
     // One path for every failure, so that neither the response nor its timing
     // reveals whether the username exists or is deactivated.
     const matches = await verifyPassword(password, employee?.passwordHash);
-    const token =
-      employee && matches ? createSession(db, employee.id) : undefined;
+    const token = employee && matches ? createSession(db, employee) : undefined;
     if (token === undefined) {
       sendError(
         res,

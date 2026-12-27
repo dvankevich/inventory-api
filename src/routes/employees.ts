@@ -22,15 +22,8 @@ import {
   usernameProblem,
 } from "../employees.js";
 import { sendError } from "../errors.js";
-
-/** Returns what is wrong with the value, or undefined if it is valid. */
-type Rule = (value: unknown) => string | undefined;
-
-/** Applies a rule for strings to a value of any type. */
-function stringRule(rule: (value: string) => string | undefined): Rule {
-  return (value) =>
-    typeof value === "string" ? rule(value) : "must be a string";
-}
+import { checkBody, checkFields, type Rule, stringRule } from "../input.js";
+import { resetPassword } from "../password-changes.js";
 
 const newEmployeeRules: Record<keyof NewEmployee, Rule> = {
   username: stringRule(usernameProblem),
@@ -43,33 +36,6 @@ const changeRules: Record<keyof EmployeeChanges, Rule> = {
   displayName: newEmployeeRules.displayName,
   role: newEmployeeRules.role,
   active: activeProblem,
-};
-
-/**
- * Whether the fields follow the rules. Otherwise a 400 that names every invalid
- * field has been sent.
- */
-function checkFields(
-  res: Response,
-  rules: [name: string, rule: Rule][],
-  body: Record<string, unknown>,
-) {
-  const problems = rules.flatMap(([name, rule]) => {
-    const problem = rule(body[name]);
-    return problem ? [`${name} ${problem}`] : [];
-  });
-  if (problems.length === 0) {
-    return true;
-  }
-  sendError(res, 400, "invalid_input", problems.join("; "));
-  return false;
-}
-
-/** Lets a request through only if its body is a `NewEmployee`. */
-const checkNewEmployee: RequestHandler = (req, res, next) => {
-  if (checkFields(res, Object.entries(newEmployeeRules), req.body ?? {})) {
-    next();
-  }
 };
 
 /**
@@ -98,6 +64,16 @@ const checkEmployeeChanges: RequestHandler = (req, res, next) => {
   }
 };
 
+/** The id in the path. NaN, which no employee has, if it is not a number. */
+function employeeId(req: Request<{ id: string }>) {
+  // Digits only: `Number` would also accept forms such as "0x2".
+  return /^\d+$/.test(req.params.id) ? Number(req.params.id) : NaN;
+}
+
+function sendEmployeeNotFound(res: Response) {
+  sendError(res, 404, "employee_not_found", "Employee not found");
+}
+
 export function employeesRouter(db: Db, publicOrigin: string) {
   const router = Router();
   // The body can arrive long after the request was let through. Checking again
@@ -117,7 +93,7 @@ export function employeesRouter(db: Db, publicOrigin: string) {
   router.post(
     "/employees",
     readBody,
-    checkNewEmployee,
+    checkBody(newEmployeeRules),
     async (req: Request, res: Response) => {
       const employee = await addEmployee(db, req.body as NewEmployee);
       if (!employee) {
@@ -133,12 +109,13 @@ export function employeesRouter(db: Db, publicOrigin: string) {
     readBody,
     checkEmployeeChanges,
     (req: Request<{ id: string }>, res: Response) => {
-      // Digits only: `Number` would also accept forms such as "0x2". No
-      // employee has the id NaN, so anything else gives 404.
-      const id = /^\d+$/.test(req.params.id) ? Number(req.params.id) : NaN;
-      const result = changeEmployee(db, id, req.body as EmployeeChanges);
+      const result = changeEmployee(
+        db,
+        employeeId(req),
+        req.body as EmployeeChanges,
+      );
       if (result === "not_found") {
-        sendError(res, 404, "employee_not_found", "Employee not found");
+        sendEmployeeNotFound(res);
         return;
       }
       if (result === "last_administrator") {
@@ -151,6 +128,20 @@ export function employeesRouter(db: Db, publicOrigin: string) {
         return;
       }
       res.status(200).json(result);
+    },
+  );
+
+  router.post(
+    "/employees/:id/password",
+    readBody,
+    checkBody({ password: newEmployeeRules.password }),
+    async (req: Request<{ id: string }>, res: Response) => {
+      const { password } = req.body as { password: string };
+      if (!(await resetPassword(db, employeeId(req), password))) {
+        sendEmployeeNotFound(res);
+        return;
+      }
+      res.status(204).end();
     },
   );
 

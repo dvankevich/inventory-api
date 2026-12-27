@@ -22,7 +22,7 @@ export function createApp(
   // Every route below this line requires authentication.
   app.use(requireAuthentication(db, publicOrigin));
   app.use(logoutRouter(db));
-  app.use(meRouter());
+  app.use(meRouter(db, publicOrigin));
   app.use(employeesRouter(db, publicOrigin));
   app.use(notFoundHandler);
   app.use(errorHandler);

@@ -17,11 +17,13 @@ export const administrator = {
   displayName: "Anna Admin",
 };
 
+export const publicOrigin = "https://inventory.example";
+
 /** Creates the app over a database that has only the initial administrator. */
 export async function createTestApp() {
   const db = openTestDb();
   await createInitialAdministrator(db, administrator);
-  return createApp(db);
+  return createApp(db, { publicOrigin });
 }
 
 /** Signs in and returns the token. */
@@ -31,4 +33,14 @@ export async function signIn(app: Express, credentials = administrator) {
     .post("/login")
     .send({ username, password, mode: "bearer" });
   return res.body.token as string;
+}
+
+/** Signs in the way a browser does and returns the `Cookie` header to send. */
+export async function signInWithCookie(app: Express) {
+  const { username, password } = administrator;
+  const res = await request(app)
+    .post("/login")
+    .set("Origin", publicOrigin)
+    .send({ username, password });
+  return res.get("Set-Cookie")![0]!.split(";")[0]!;
 }

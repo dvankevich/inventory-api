@@ -27,13 +27,16 @@ On an empty database the server creates the initial administrator from the `ADMI
 
 Environment variables, read from the process environment or from `.env` if it exists:
 
-| Variable             | Default               | Description                                                                                                  |
-| -------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `PORT`               | `3000`                | Port the HTTP server listens on                                                                              |
-| `DATABASE_PATH`      | `./data/inventory.db` | Path to the SQLite file                                                                                      |
-| `ADMIN_USERNAME`     | none                  | Username of the initial administrator: 3 to 32 Latin letters, digits, `.`, `_` and `-`; stored in lower case |
-| `ADMIN_PASSWORD`     | none                  | Password of the initial administrator: 12 to 128 characters                                                  |
-| `ADMIN_DISPLAY_NAME` | none                  | Display name of the initial administrator; must not be blank                                                 |
+| Variable             | Default                   | Description                                                                                                  |
+| -------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `PORT`               | `3000`                    | Port the HTTP server listens on                                                                              |
+| `DATABASE_PATH`      | `./data/inventory.db`     | Path to the SQLite file                                                                                      |
+| `PUBLIC_ORIGIN`      | `http://localhost:<PORT>` | Origin of the web client; see [Browsers](#browsers)                                                          |
+| `ADMIN_USERNAME`     | none                      | Username of the initial administrator: 3 to 32 Latin letters, digits, `.`, `_` and `-`; stored in lower case |
+| `ADMIN_PASSWORD`     | none                      | Password of the initial administrator: 12 to 128 characters                                                  |
+| `ADMIN_DISPLAY_NAME` | none                      | Display name of the initial administrator; must not be blank                                                 |
+
+`PUBLIC_ORIGIN` must be written exactly as browsers send it: `http` or `https`, a host in lower case, a port only if it is not the default one, and no path or trailing slash, for example `https://inventory.example`. The server exits with an error if it is not.
 
 The `ADMIN_*` variables are required while the database has no employees. If any is missing or invalid, the server exits with an error that names it. Once an employee exists they are ignored, even if they change, so `ADMIN_PASSWORD` can be removed after the first start.
 
@@ -58,15 +61,26 @@ Tables are defined in `src/db/schema.ts`. After changing it, run `npm run db:gen
 
 ### Authentication
 
-Every endpoint except `GET /health` and `POST /login` requires the token of a session:
+Every endpoint except `GET /health` and `POST /login` requires the token of a session. There are two ways to hold it, chosen by `mode` at login:
 
-```
-Authorization: Bearer <token>
-```
+| Mode               | For                               | `POST /login` returns the token in | Requests send it in              |
+| ------------------ | --------------------------------- | ---------------------------------- | -------------------------------- |
+| `cookie` (default) | Browsers                          | the `__Host-session` cookie        | the cookie, added by the browser |
+| `bearer`           | Scanners, mobile apps and scripts | the response body                  | `Authorization: Bearer <token>`  |
+
+If a request has an `Authorization` header, it alone decides and the cookie is ignored: an invalid header gives `401` even with a valid cookie.
 
 Without a valid token every other request, including one to an unknown route, returns `401 {"error":{"code":"unauthenticated","message":"..."}}`.
 
 A session ends when the employee signs out, after 12 hours without use, or 30 days after it was created, whichever comes first. Its token then gives the same `401`. Last use is recorded at most once every 5 minutes, so an idle session can end up to 5 minutes early. Expired sessions are deleted from the database during login.
+
+#### Browsers
+
+The cookie is `HttpOnly; Secure; SameSite=Lax; Path=/`, so page scripts cannot read it. It has no expiry date of its own, so a browser may drop it when it closes.
+
+`Secure` cannot be turned off, so outside `localhost` the API must be served over HTTPS, for example by a reverse proxy; otherwise browsers drop the cookie. On `localhost` plain HTTP works in Chrome and Firefox, but probably not in Safari (not verified).
+
+To refuse requests forged by other sites, the `Origin` header must equal `PUBLIC_ORIGIN` for login in cookie mode and for every request authenticated by the cookie, except `GET`, `HEAD` and `OPTIONS`. If it differs or is missing, the response is `403` with code `invalid_origin`. The web client must therefore be on the same origin as the API. Bearer requests and login in bearer mode are not checked.
 
 ### `GET /health`
 
@@ -75,20 +89,24 @@ A session ends when the employee signs out, after 12 hours without use, or 30 da
 
 ### `POST /login`
 
-Takes a JSON body with `username` (in any letter case), `password` and `mode`. The only mode so far is `"bearer"`, and it must be given.
+Takes a JSON body with `username` (in any letter case), `password` and an optional `mode`: `"cookie"` (default) or `"bearer"`.
 
 ```sh
 curl localhost:3000/login -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"...","mode":"bearer"}'
 ```
 
-- `200 {"token":"..."}` starts a session. An employee can have several at once.
+- `204` in cookie mode: starts a session and sets the cookie. The token is not in the body.
+- `200 {"token":"..."}` in bearer mode: starts a session. No cookie is set.
 - `400` with code `invalid_input` when the body is invalid.
+- `403` with code `invalid_origin` in cookie mode when `Origin` is not `PUBLIC_ORIGIN`.
 - `401` with code `invalid_credentials` when the employee cannot sign in. The response does not say why.
+
+An employee can have several sessions at once, in either mode.
 
 ### `POST /logout`
 
-- `204` ends the current session: its token no longer works. The employee's other sessions keep working.
+- `204` ends the current session: its token no longer works. If the token came in the cookie, the cookie is cleared. The employee's other sessions keep working.
 
 ### `GET /me`
 
@@ -102,12 +120,14 @@ Unknown routes return `404 {"error":{"code":"not_found","message":"..."}}` to si
 
 ```
 src/
-  app.ts          createApp(db): the Express app, without listen
+  app.ts          createApp(db, config): the Express app, without listen
   server.ts       reads config, opens the database, runs migrations, creates
                   the initial administrator, listens
   config.ts       environment variables
   errors.ts       error responses, 404 and error handlers
   authentication.ts         requires a valid token
+  origin.ts                 refuses requests from other origins
+  session-cookie.ts         the cookie that holds a browser's token
   employees.ts              employee data and its rules
   initial-administrator.ts  creates the first employee at startup
   passwords.ts              password hashing

@@ -1,5 +1,6 @@
 import express from "express";
 import { requireAuthentication } from "./authentication.js";
+import type { Config } from "./config.js";
 import type { Db } from "./db/client.js";
 import { errorHandler, notFoundHandler } from "./errors.js";
 import { healthRouter } from "./routes/health.js";
@@ -7,14 +8,17 @@ import { loginRouter } from "./routes/login.js";
 import { logoutRouter } from "./routes/logout.js";
 import { meRouter } from "./routes/me.js";
 
-export function createApp(db: Db) {
+export function createApp(
+  db: Db,
+  { publicOrigin }: Pick<Config, "publicOrigin">,
+) {
   const app = express();
   // The only public routes. Naming the method here keeps every other method on
   // these paths, OPTIONS included, behind authentication.
   app.get("/health", healthRouter(db));
-  app.post("/login", loginRouter(db));
+  app.post("/login", loginRouter(db, publicOrigin));
   // Every route below this line requires authentication.
-  app.use(requireAuthentication(db));
+  app.use(requireAuthentication(db, publicOrigin));
   app.use(logoutRouter(db));
   app.use(meRouter());
   app.use(notFoundHandler);

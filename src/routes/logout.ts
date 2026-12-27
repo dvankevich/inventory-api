@@ -1,6 +1,7 @@
 import { Router } from "express";
-import { currentSession } from "../authentication.js";
+import { currentSession, isAuthenticatedByCookie } from "../authentication.js";
 import type { Db } from "../db/client.js";
+import { clearSessionCookie } from "../session-cookie.js";
 import { endSession } from "../sessions.js";
 
 export function logoutRouter(db: Db) {
@@ -8,6 +9,9 @@ export function logoutRouter(db: Db) {
 
   router.post("/logout", (_req, res) => {
     endSession(db, currentSession(res).id);
+    if (isAuthenticatedByCookie(res)) {
+      clearSessionCookie(res);
+    }
     res.status(204).end();
   });
 

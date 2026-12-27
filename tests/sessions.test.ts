@@ -1,13 +1,24 @@
 import type { Express } from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createTestApp, signIn } from "./helpers.js";
+import {
+  createTestApp,
+  publicOrigin,
+  signIn,
+  signInWithCookie,
+} from "./helpers.js";
 
 /** Uses the session and returns the response status. */
 async function useSession(app: Express, token: string) {
   const res = await request(app)
     .get("/me")
     .set("Authorization", `Bearer ${token}`);
+  return res.status;
+}
+
+/** Uses the session held in a cookie and returns the response status. */
+async function useCookieSession(app: Express, cookie: string) {
+  const res = await request(app).get("/me").set("Cookie", cookie);
   return res.status;
 }
 
@@ -34,6 +45,62 @@ describe("POST /logout", () => {
 
     expect(await useSession(app, current)).toBe(401);
     expect(await useSession(app, other)).toBe(200);
+  });
+});
+
+describe("POST /logout with a cookie", () => {
+  it("ends the session and clears the cookie", async () => {
+    const app = await createTestApp();
+    const cookie = await signInWithCookie(app);
+
+    const res = await request(app)
+      .post("/logout")
+      .set("Origin", publicOrigin)
+      .set("Cookie", cookie);
+
+    expect(res.status).toBe(204);
+    const cookies = res.get("Set-Cookie")!;
+    expect(cookies).toHaveLength(1);
+    // Browsers ignore the header unless it has the attributes that the
+    // `__Host-` prefix requires.
+    expect(cookies[0]!.split("; ").sort()).toEqual([
+      "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+      "HttpOnly",
+      "Path=/",
+      "SameSite=Lax",
+      "Secure",
+      "__Host-session=",
+    ]);
+    expect(await useCookieSession(app, cookie)).toBe(401);
+  });
+
+  it("does nothing when another site sent the request", async () => {
+    const app = await createTestApp();
+    const cookie = await signInWithCookie(app);
+
+    const res = await request(app)
+      .post("/logout")
+      .set("Origin", "https://evil.example")
+      .set("Cookie", cookie);
+
+    expect(res.status).toBe(403);
+    expect(await useCookieSession(app, cookie)).toBe(200);
+  });
+
+  it("leaves the cookie and its session alone when a bearer token decides", async () => {
+    const app = await createTestApp();
+    const cookie = await signInWithCookie(app);
+    const token = await signIn(app);
+
+    const res = await request(app)
+      .post("/logout")
+      .set("Authorization", `Bearer ${token}`)
+      .set("Cookie", cookie);
+
+    expect(res.status).toBe(204);
+    expect(res.headers).not.toHaveProperty("set-cookie");
+    expect(await useSession(app, token)).toBe(401);
+    expect(await useCookieSession(app, cookie)).toBe(200);
   });
 });
 
@@ -65,6 +132,26 @@ describe("session expiry", () => {
     expect(await useSession(app, used)).toBe(200);
     setElapsed(12 * hour);
     expect(await useSession(app, unused)).toBe(401);
+  });
+
+  it("ends a session held in a cookie by the same rules", async () => {
+    const app = await createTestApp();
+    const [used, unused] = [
+      await signInWithCookie(app),
+      await signInWithCookie(app),
+    ];
+
+    setElapsed(12 * hour - 1);
+    expect(await useCookieSession(app, used)).toBe(200);
+    setElapsed(12 * hour);
+    expect(await useCookieSession(app, unused)).toBe(401);
+
+    for (let elapsed = 20 * hour; elapsed < 30 * day; elapsed += 8 * hour) {
+      setElapsed(elapsed);
+      expect(await useCookieSession(app, used)).toBe(200);
+    }
+    setElapsed(30 * day);
+    expect(await useCookieSession(app, used)).toBe(401);
   });
 
   it("keeps a session in regular use past 12 hours", async () => {

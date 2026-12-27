@@ -2,11 +2,11 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { closeDb } from "../src/db/client.js";
-import { openTestDb } from "./helpers.js";
+import { openTestDb, publicOrigin } from "./helpers.js";
 
 describe("GET /health", () => {
   it("returns 200 when the database is reachable", async () => {
-    const app = createApp(openTestDb());
+    const app = createApp(openTestDb(), { publicOrigin });
 
     const res = await request(app).get("/health");
 
@@ -17,7 +17,7 @@ describe("GET /health", () => {
   it("returns 503 when the database is unreachable", async () => {
     const db = openTestDb();
     closeDb(db);
-    const app = createApp(db);
+    const app = createApp(db, { publicOrigin });
 
     const res = await request(app).get("/health");
 

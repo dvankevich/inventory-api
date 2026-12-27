@@ -1,4 +1,7 @@
-import type { InitialAdministratorConfig } from "./config.js";
+import {
+  type InitialAdministratorConfig,
+  InvalidSettingsError,
+} from "./config.js";
 import type { Db } from "./db/client.js";
 import { employees } from "./db/schema.js";
 import {
@@ -8,9 +11,6 @@ import {
   usernameProblem,
 } from "./employees.js";
 import { hashPassword } from "./passwords.js";
-
-/** Its message names the invalid variables but never contains their values. */
-export class InvalidSettingsError extends Error {}
 
 /**
  * Creates the initial administrator if there are no employees at all.

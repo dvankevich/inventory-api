@@ -1,6 +1,11 @@
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
-import { administrator, createTestApp, signIn } from "./helpers.js";
+import {
+  administrator,
+  createTestApp,
+  publicOrigin,
+  signIn,
+} from "./helpers.js";
 
 const { username, password } = administrator;
 
@@ -56,9 +61,82 @@ describe("POST /login in bearer mode", () => {
   });
 });
 
+describe("POST /login in bearer mode from another origin", () => {
+  it("is not refused", async () => {
+    const app = await createTestApp();
+
+    const res = await request(app)
+      .post("/login")
+      .set("Origin", "https://evil.example")
+      .send({ username, password, mode: "bearer" });
+
+    expect(res.status).toBe(200);
+  });
+});
+
+describe("POST /login in cookie mode", () => {
+  it.each([
+    ["by default", { username, password }],
+    ["when asked for", { username, password, mode: "cookie" }],
+  ])("puts the token only in a protected cookie %s", async (_name, body) => {
+    const app = await createTestApp();
+
+    const res = await request(app)
+      .post("/login")
+      .set("Origin", publicOrigin)
+      .send(body);
+
+    expect(res.status).toBe(204);
+    expect(res.text).toBe("");
+    const cookies = res.get("Set-Cookie")!;
+    expect(cookies).toHaveLength(1);
+    const [pair, ...attributes] = cookies[0]!.split("; ");
+    expect(pair).toMatch(/^__Host-session=[A-Za-z0-9_-]{43}$/);
+    expect(attributes.sort()).toEqual([
+      "HttpOnly",
+      "Path=/",
+      "SameSite=Lax",
+      "Secure",
+    ]);
+  });
+
+  it("gives 401 and no cookie for a wrong password", async () => {
+    const app = await createTestApp();
+
+    const res = await request(app)
+      .post("/login")
+      .set("Origin", publicOrigin)
+      .send({ username, password: "wrong horse battery" });
+
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe("invalid_credentials");
+    expect(res.headers).not.toHaveProperty("set-cookie");
+  });
+
+  it.each([
+    ["another origin", "https://evil.example"],
+    ["another scheme", "http://inventory.example"],
+    ["an opaque origin", "null"],
+    ["no origin", undefined],
+  ])("gives 403 and no cookie with %s", async (_name, origin) => {
+    const app = await createTestApp();
+    const req = request(app).post("/login");
+    if (origin !== undefined) {
+      req.set("Origin", origin);
+    }
+
+    const res = await req.send({ username, password });
+
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({
+      error: { code: "invalid_origin", message: "Origin not allowed" },
+    });
+    expect(res.headers).not.toHaveProperty("set-cookie");
+  });
+});
+
 describe("POST /login with invalid input", () => {
   it.each([
-    ["no mode", { username, password }],
     ["an unknown mode", { username, password, mode: "other" }],
     ["no username", { password, mode: "bearer" }],
     ["no password", { username, mode: "bearer" }],

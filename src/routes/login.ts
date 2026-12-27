@@ -67,7 +67,9 @@ export function loginRouter(db: Db, publicOrigin: string) {
     // One path for every failure, so that neither the response nor its timing
     // reveals whether the username exists or is deactivated.
     const matches = await verifyPassword(password, employee?.passwordHash);
-    if (!employee || !employee.active || !matches) {
+    const token =
+      employee && matches ? createSession(db, employee.id) : undefined;
+    if (token === undefined) {
       sendError(
         res,
         401,
@@ -78,7 +80,6 @@ export function loginRouter(db: Db, publicOrigin: string) {
     }
 
     deleteExpiredSessions(db);
-    const token = createSession(db, employee.id);
     if (mode === "cookie") {
       setSessionCookie(res, token);
       res.status(204).end();

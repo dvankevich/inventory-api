@@ -75,7 +75,7 @@ If a request has an `Authorization` header, it alone decides and the cookie is i
 
 Without a valid token every other request, including one to an unknown route, returns `401 {"error":{"code":"unauthenticated","message":"..."}}`.
 
-A session ends when the employee signs out, after 12 hours without use, or 30 days after it was created, whichever comes first. Its token then gives the same `401`. Last use is recorded at most once every 5 minutes, so an idle session can end up to 5 minutes early. Expired sessions are deleted from the database during login.
+A session ends when the employee signs out or is deactivated, after 12 hours without use, or 30 days after it was created, whichever comes first. Its token then gives the same `401`. Last use is recorded at most once every 5 minutes, so an idle session can end up to 5 minutes early. Expired sessions are deleted from the database during login.
 
 #### Roles
 
@@ -159,6 +159,25 @@ curl localhost:3000/employees -H 'Authorization: Bearer <token>' \
 - `201` with the new employee, in the same form as in `GET /me`.
 - `400` with code `invalid_input` when the body is invalid. The message names every invalid field.
 - `409` with code `username_taken` when another employee, even a deactivated one, has the username.
+
+### `PATCH /employees/:id`
+
+Only for administrators. Changes an employee. Takes a JSON body with at least one of these fields; the rest stay as they are:
+
+| Field         | Rule                                                      |
+| ------------- | --------------------------------------------------------- |
+| `displayName` | must not be blank; spaces around it are removed           |
+| `role`        | `"storekeeper"` or `"administrator"`                      |
+| `active`      | `false` deactivates the employee, `true` reactivates them |
+
+A new role applies from the employee's next request, and their sessions go on. Deactivation ends all of the employee's sessions at once, and they cannot sign in. After reactivation they can sign in again, but the earlier sessions stay ended.
+
+- `200` with the changed employee, in the same form as in `GET /me`.
+- `400` with code `invalid_input` when the body is invalid, or has any other field, such as `username`.
+- `404` with code `employee_not_found` when there is no employee with this `id`.
+- `409` with code `last_administrator` when no active administrator would remain. Nothing is changed.
+
+Employees cannot be deleted, only deactivated.
 
 ### Errors
 

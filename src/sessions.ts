@@ -35,8 +35,21 @@ function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-/** Starts a session and returns its token, which cannot be recovered later. */
-export function createSession(db: Db, employeeId: number): string {
+/**
+ * Starts a session and returns its token, which cannot be recovered later.
+ * Returns undefined if the employee is not active: they may have been
+ * deactivated after the caller read them. Nothing can run between this check
+ * and the insert, because both are synchronous.
+ */
+export function createSession(db: Db, employeeId: number): string | undefined {
+  const employee = db
+    .select({ active: employees.active })
+    .from(employees)
+    .where(eq(employees.id, employeeId))
+    .get();
+  if (!employee?.active) {
+    return undefined;
+  }
   const token = randomBytes(32).toString("base64url");
   const now = new Date();
   db.insert(sessions)

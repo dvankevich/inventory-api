@@ -23,7 +23,7 @@ export function createApp(
   app.use(requireAuthentication(db, publicOrigin));
   app.use(logoutRouter(db));
   app.use(meRouter());
-  app.use(employeesRouter(db));
+  app.use(employeesRouter(db, publicOrigin));
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;

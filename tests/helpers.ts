@@ -17,6 +17,14 @@ export const administrator = {
   displayName: "Anna Admin",
 };
 
+/** An employee to add, in the form that `POST /employees` takes. */
+export const storekeeper = {
+  username: "Boris.Store",
+  displayName: "Boris Store",
+  role: "storekeeper",
+  password: "another long password",
+};
+
 export const publicOrigin = "https://inventory.example";
 
 /** Settings for tests that do not depend on them. */
@@ -46,4 +54,38 @@ export async function signInWithCookie(app: Express) {
     .set("Origin", publicOrigin)
     .send({ username, password });
   return res.get("Set-Cookie")![0]!.split(";")[0]!;
+}
+
+/** Sends a request to list the employees. */
+export function getEmployees(app: Express, token: string) {
+  return request(app).get("/employees").set("Authorization", `Bearer ${token}`);
+}
+
+/** Sends a request to add an employee. */
+export function postEmployee(app: Express, token: string, body: object) {
+  return request(app)
+    .post("/employees")
+    .set("Authorization", `Bearer ${token}`)
+    .send(body);
+}
+
+/** Sends a request to change an employee. */
+export function patchEmployee(
+  app: Express,
+  token: string,
+  id: number | string,
+  body: object,
+) {
+  return request(app)
+    .patch(`/employees/${id}`)
+    .set("Authorization", `Bearer ${token}`)
+    .send(body);
+}
+
+/** Uses the session and returns the response status. */
+export async function useSession(app: Express, token: string) {
+  const res = await request(app)
+    .get("/me")
+    .set("Authorization", `Bearer ${token}`);
+  return res.status;
 }

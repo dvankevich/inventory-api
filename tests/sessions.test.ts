@@ -6,15 +6,8 @@ import {
   publicOrigin,
   signIn,
   signInWithCookie,
+  useSession,
 } from "./helpers.js";
-
-/** Uses the session and returns the response status. */
-async function useSession(app: Express, token: string) {
-  const res = await request(app)
-    .get("/me")
-    .set("Authorization", `Bearer ${token}`);
-  return res.status;
-}
 
 /** Uses the session held in a cookie and returns the response status. */
 async function useCookieSession(app: Express, cookie: string) {

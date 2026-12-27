@@ -1,34 +1,14 @@
-import { eq } from "drizzle-orm";
-import type { Express } from "express";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { createApp } from "../src/app.js";
-import { employees } from "../src/db/schema.js";
-import { createInitialAdministrator } from "../src/initial-administrator.js";
 import {
-  administrator,
-  appConfig,
   createTestApp,
-  openTestDb,
+  patchEmployee,
+  postEmployee,
   signIn,
+  storekeeper,
 } from "./helpers.js";
 
-const storekeeper = {
-  username: "Boris.Store",
-  displayName: "Boris Store",
-  role: "storekeeper",
-  password: "another long password",
-};
-
 const createdAt = expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
-
-/** Sends a request to add an employee. */
-function postEmployee(app: Express, token: string, body: object) {
-  return request(app)
-    .post("/employees")
-    .set("Authorization", `Bearer ${token}`)
-    .send(body);
-}
 
 describe("POST /employees", () => {
   it.each(["storekeeper", "administrator"])(
@@ -141,16 +121,10 @@ describe("POST /employees with a taken username", () => {
 
 describe("GET /employees", () => {
   it("lists all employees, including deactivated ones", async () => {
-    const db = openTestDb();
-    await createInitialAdministrator(db, administrator);
-    const app = createApp(db, appConfig);
+    const app = await createTestApp();
     const token = await signIn(app);
     await postEmployee(app, token, storekeeper);
-    // There is no endpoint that deactivates an employee yet.
-    db.update(employees)
-      .set({ active: false })
-      .where(eq(employees.username, "boris.store"))
-      .run();
+    await patchEmployee(app, token, 2, { active: false });
 
     const res = await request(app)
       .get("/employees")

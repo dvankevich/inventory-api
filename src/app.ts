@@ -3,6 +3,7 @@ import { requireAuthentication } from "./authentication.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db/client.js";
 import { errorHandler, notFoundHandler } from "./errors.js";
+import { employeesRouter } from "./routes/employees.js";
 import { healthRouter } from "./routes/health.js";
 import { loginRouter } from "./routes/login.js";
 import { logoutRouter } from "./routes/logout.js";
@@ -22,6 +23,7 @@ export function createApp(
   app.use(requireAuthentication(db, publicOrigin));
   app.use(logoutRouter(db));
   app.use(meRouter());
+  app.use(employeesRouter(db));
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;

@@ -77,6 +77,10 @@ Without a valid token every other request, including one to an unknown route, re
 
 A session ends when the employee signs out, after 12 hours without use, or 30 days after it was created, whichever comes first. Its token then gives the same `401`. Last use is recorded at most once every 5 minutes, so an idle session can end up to 5 minutes early. Expired sessions are deleted from the database during login.
 
+#### Roles
+
+Every employee has one role, `storekeeper` or `administrator`. Endpoints are open to both unless their description says otherwise. A storekeeper gets `403` with code `forbidden` from every path under `/employees`.
+
 #### Browsers
 
 The cookie is `HttpOnly; Secure; SameSite=Lax; Path=/`, so page scripts cannot read it. It has no expiry date of its own, so a browser may drop it when it closes.
@@ -129,9 +133,36 @@ An employee can have several sessions at once, in either mode.
 
 - `200 {"id":1,"username":"admin","displayName":"Administrator","role":"administrator","active":true,"createdAt":"2026-01-01T00:00:00.000Z"}` describes the signed-in employee.
 
+### `GET /employees`
+
+Only for administrators.
+
+- `200` with an array of all employees, including deactivated ones (`"active":false`), in the order they were added. Each has the same fields as in `GET /me`.
+
+### `POST /employees`
+
+Only for administrators. Adds an employee, who can sign in right away. Takes a JSON body in which every field is required:
+
+| Field         | Rule                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| `username`    | 3 to 32 Latin letters, digits, `.`, `_` and `-`; stored in lower case; unique regardless of letter case |
+| `displayName` | must not be blank; spaces around it are removed                                                         |
+| `role`        | `"storekeeper"` or `"administrator"`                                                                    |
+| `password`    | 12 to 128 characters                                                                                    |
+
+```sh
+curl localhost:3000/employees -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"boris","displayName":"Boris","role":"storekeeper","password":"..."}'
+```
+
+- `201` with the new employee, in the same form as in `GET /me`.
+- `400` with code `invalid_input` when the body is invalid. The message names every invalid field.
+- `409` with code `username_taken` when another employee, even a deactivated one, has the username.
+
 ### Errors
 
-Unknown routes return `404 {"error":{"code":"not_found","message":"..."}}` to signed-in employees. Requests that cannot be read, such as malformed JSON, return a 4xx status with code `invalid_input`. Unhandled errors return `500 {"error":{"code":"internal","message":"Internal Server Error"}}`.
+Unknown routes return `404 {"error":{"code":"not_found","message":"..."}}` to signed-in employees, except that a storekeeper gets `403` under `/employees`; see [Roles](#roles). Requests that cannot be read, such as malformed JSON, return a 4xx status with code `invalid_input`. Unhandled errors return `500 {"error":{"code":"internal","message":"Internal Server Error"}}`.
 
 ## Project layout
 
@@ -142,7 +173,7 @@ src/
                   the initial administrator, listens
   config.ts       environment variables
   errors.ts       error responses, 404 and error handlers
-  authentication.ts         requires a valid token
+  authentication.ts         requires a valid token or an administrator
   login-limits.ts           limits failed logins
   origin.ts                 refuses requests from other origins
   session-cookie.ts         the cookie that holds a browser's token

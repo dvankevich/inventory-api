@@ -1,6 +1,10 @@
-import type { employees } from "./db/schema.js";
+import type { Db } from "./db/client.js";
+import { employees } from "./db/schema.js";
+import { hashPassword } from "./passwords.js";
 
 type EmployeeRow = typeof employees.$inferSelect;
+
+type Role = EmployeeRow["role"];
 
 /** An employee without the password hash: safe to return to clients. */
 export type Employee = Omit<EmployeeRow, "passwordHash">;
@@ -39,4 +43,52 @@ export function passwordProblem(value: string) {
 
 export function displayNameProblem(value: string) {
   return value.trim() ? undefined : "must not be blank";
+}
+
+export function roleProblem(value: string) {
+  const roles: readonly string[] = employees.role.enumValues;
+  return roles.includes(value)
+    ? undefined
+    : `must be ${roles.map((role) => `"${role}"`).join(" or ")}`;
+}
+
+export interface NewEmployee {
+  username: string;
+  displayName: string;
+  role: Role;
+  password: string;
+}
+
+/**
+ * Adds an active employee from values that follow the rules above. Returns
+ * undefined if the username is taken.
+ */
+export async function addEmployee(
+  db: Db,
+  { username, displayName, role, password }: NewEmployee,
+): Promise<Employee | undefined> {
+  // Drizzle's type leaves out that a conflict returns no row.
+  const row = db
+    .insert(employees)
+    .values({
+      username: normalizeUsername(username),
+      displayName: displayName.trim(),
+      passwordHash: await hashPassword(password),
+      role,
+      createdAt: new Date(),
+    })
+    .onConflictDoNothing({ target: employees.username })
+    .returning()
+    .get() as EmployeeRow | undefined;
+  return row && toEmployee(row);
+}
+
+/** All employees, including deactivated ones, in the order they were added. */
+export function listEmployees(db: Db): Employee[] {
+  return db
+    .select()
+    .from(employees)
+    .orderBy(employees.id)
+    .all()
+    .map(toEmployee);
 }

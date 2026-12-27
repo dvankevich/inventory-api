@@ -60,3 +60,15 @@ export function isAuthenticatedByCookie(res: Response): boolean {
 export function currentEmployee(res: Response): Employee {
   return currentSession(res).employee;
 }
+
+/**
+ * Lets a request through only if the signed-in employee is an administrator.
+ * Only for routes behind `requireAuthentication`.
+ */
+export const requireAdministrator: RequestHandler = (_req, res, next) => {
+  if (currentEmployee(res).role !== "administrator") {
+    sendError(res, 403, "forbidden", "Only for administrators");
+    return;
+  }
+  next();
+};

@@ -5,12 +5,11 @@ import {
 import type { Db } from "./db/client.js";
 import { employees } from "./db/schema.js";
 import {
+  addEmployee,
   displayNameProblem,
-  normalizeUsername,
   passwordProblem,
   usernameProblem,
 } from "./employees.js";
-import { hashPassword } from "./passwords.js";
 
 /**
  * Creates the initial administrator if there are no employees at all.
@@ -42,13 +41,13 @@ export async function createInitialAdministrator(
     );
   }
 
-  db.insert(employees)
-    .values({
-      username: normalizeUsername(username),
-      displayName: displayName.trim(),
-      passwordHash: await hashPassword(password),
-      role: "administrator",
-      createdAt: new Date(),
-    })
-    .run();
+  const administrator = await addEmployee(db, {
+    username,
+    displayName,
+    role: "administrator",
+    password,
+  });
+  if (!administrator) {
+    throw new Error("Another employee was added during initialisation");
+  }
 }

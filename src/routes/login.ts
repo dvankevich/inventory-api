@@ -5,7 +5,7 @@ import { employees } from "../db/schema.js";
 import { normalizeUsername } from "../employees.js";
 import { sendError } from "../errors.js";
 import { verifyPassword } from "../passwords.js";
-import { createSession } from "../sessions.js";
+import { createSession, deleteExpiredSessions } from "../sessions.js";
 
 export function loginRouter(db: Db) {
   const router = Router();
@@ -44,6 +44,7 @@ export function loginRouter(db: Db) {
       return;
     }
 
+    deleteExpiredSessions(db);
     res.status(200).json({ token: createSession(db, employee.id) });
   });
 

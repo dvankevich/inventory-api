@@ -4,6 +4,7 @@ import type { Db } from "./db/client.js";
 import { errorHandler, notFoundHandler } from "./errors.js";
 import { healthRouter } from "./routes/health.js";
 import { loginRouter } from "./routes/login.js";
+import { logoutRouter } from "./routes/logout.js";
 import { meRouter } from "./routes/me.js";
 
 export function createApp(db: Db) {
@@ -14,6 +15,7 @@ export function createApp(db: Db) {
   app.post("/login", loginRouter(db));
   // Every route below this line requires authentication.
   app.use(requireAuthentication(db));
+  app.use(logoutRouter(db));
   app.use(meRouter());
   app.use(notFoundHandler);
   app.use(errorHandler);

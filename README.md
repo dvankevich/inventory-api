@@ -66,6 +66,8 @@ Authorization: Bearer <token>
 
 Without a valid token every other request, including one to an unknown route, returns `401 {"error":{"code":"unauthenticated","message":"..."}}`.
 
+A session ends when the employee signs out, after 12 hours without use, or 30 days after it was created, whichever comes first. Its token then gives the same `401`. Last use is recorded at most once every 5 minutes, so an idle session can end up to 5 minutes early. Expired sessions are deleted from the database during login.
+
 ### `GET /health`
 
 - `200 {"status":"ok","db":"ok"}` when the server is running and the database answers.
@@ -83,6 +85,10 @@ curl localhost:3000/login -H 'Content-Type: application/json' \
 - `200 {"token":"..."}` starts a session. An employee can have several at once.
 - `400` with code `invalid_input` when the body is invalid.
 - `401` with code `invalid_credentials` when the employee cannot sign in. The response does not say why.
+
+### `POST /logout`
+
+- `204` ends the current session: its token no longer works. The employee's other sessions keep working.
 
 ### `GET /me`
 
@@ -105,7 +111,7 @@ src/
   employees.ts              employee data and its rules
   initial-administrator.ts  creates the first employee at startup
   passwords.ts              password hashing
-  sessions.ts               session tokens
+  sessions.ts               session tokens and lifetime
   db/client.ts    opens the database and runs migrations
   db/schema.ts    Drizzle table definitions
   routes/         route handlers

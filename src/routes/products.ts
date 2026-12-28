@@ -1,14 +1,28 @@
 import express, { type Request, type Response, Router } from "express";
-import { requireAuthentication } from "../authentication.js";
+import { currentEmployee, requireAuthentication } from "../authentication.js";
 import type { Db } from "../db/client.js";
 import { sendError } from "../errors.js";
-import { checkBody, idFromPath, type Rule, stringRule } from "../input.js";
+import {
+  checkBody,
+  checkFields,
+  idFromPath,
+  type Rule,
+  stringRule,
+} from "../input.js";
+import {
+  type NewMovement,
+  noteProblem,
+  quantityProblem,
+  recordMovement,
+  typeProblem,
+} from "../movements.js";
 import {
   addProduct,
   findProduct,
   listProducts,
   nameProblem,
   type NewProduct,
+  type Product,
   skuProblem,
   unitProblem,
 } from "../products.js";
@@ -18,6 +32,21 @@ const newProductRules: Record<keyof NewProduct, Rule> = {
   sku: stringRule(skuProblem),
   unit: stringRule(unitProblem),
 };
+
+function newMovementRules(
+  unit: Product["unit"],
+): Record<keyof NewMovement, Rule> {
+  const noteRule = stringRule(noteProblem);
+  return {
+    type: stringRule(typeProblem),
+    quantity: (value) => quantityProblem(value, unit),
+    note: (value) => (value == null ? undefined : noteRule(value)),
+  };
+}
+
+function sendProductNotFound(res: Response) {
+  sendError(res, 404, "product_not_found", "Product not found");
+}
 
 export function productsRouter(db: Db, publicOrigin: string) {
   const router = Router();
@@ -45,11 +74,45 @@ export function productsRouter(db: Db, publicOrigin: string) {
   router.get("/products/:id", (req, res) => {
     const product = findProduct(db, idFromPath(req));
     if (!product) {
-      sendError(res, 404, "product_not_found", "Product not found");
+      sendProductNotFound(res);
       return;
     }
     res.status(200).json(product);
   });
+
+  router.post(
+    "/products/:id/movements",
+    express.json(),
+    // The session may have ended while the body was arriving.
+    requireAuthentication(db, publicOrigin),
+    (req: Request<{ id: string }>, res: Response) => {
+      const product = findProduct(db, idFromPath(req));
+      if (!product) {
+        sendProductNotFound(res);
+        return;
+      }
+      const rules = Object.entries(newMovementRules(product.unit));
+      if (!checkFields(res, rules, req.body ?? {})) {
+        return;
+      }
+      const result = recordMovement(
+        db,
+        product.id,
+        currentEmployee(res),
+        req.body as NewMovement,
+      );
+      if ("available" in result) {
+        sendError(
+          res,
+          409,
+          "insufficient_stock",
+          `Not enough in stock: ${result.available} ${product.unit} available`,
+        );
+        return;
+      }
+      res.status(201).json(result);
+    },
+  );
 
   return router;
 }

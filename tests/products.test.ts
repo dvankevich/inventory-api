@@ -36,6 +36,7 @@ describe("POST /products", () => {
       unit: "kg",
       active: true,
       createdAt,
+      stock: 0,
     });
   });
 

@@ -2,7 +2,7 @@
 
 Inventory management API for a small shop.
 
-An Express server with a SQLite database (via Drizzle). Employees sign in and keep a list of the products the warehouse works with. Terms are defined in `GLOSSARY.md`.
+An Express server with a SQLite database (via Drizzle). Employees sign in, keep a list of the products the warehouse works with, and record receipts and issues, from which the API calculates the stock. Terms are defined in `GLOSSARY.md`.
 
 ## Stack
 
@@ -198,7 +198,7 @@ Only for administrators. Resets the password of an employee, for example one who
 
 ### `GET /products`
 
-- `200` with an array of the active products, sorted by name in Ukrainian alphabetical order. Each has the same fields as in [`POST /products`](#post-products).
+- `200` with an array of the active products, sorted by name in Ukrainian alphabetical order. Each has the same fields as in [`POST /products`](#post-products), including `stock`. Products with zero stock are listed too.
 
 ### `POST /products`
 
@@ -216,7 +216,7 @@ curl localhost:3000/products -H 'Authorization: Bearer <token>' \
   -d '{"name":"Борошно","sku":"fl-1","unit":"kg"}'
 ```
 
-- `201 {"id":1,"sku":"FL-1","name":"Борошно","unit":"kg","active":true,"createdAt":"2026-01-01T00:00:00.000Z"}` with the new product.
+- `201 {"id":1,"sku":"FL-1","name":"Борошно","unit":"kg","active":true,"createdAt":"2026-01-01T00:00:00.000Z","stock":0}` with the new product. `stock` is the quantity in the warehouse now, in the product's unit: all receipts minus all issues. It is never negative, and changes only by [recording movements](#post-productsidmovements).
 - `400` with code `invalid_input` when the body is invalid. The message names every invalid field.
 - `409` with code `sku_taken` when another product, even a deactivated one, has the SKU.
 
@@ -224,6 +224,29 @@ curl localhost:3000/products -H 'Authorization: Bearer <token>' \
 
 - `200` with the product, active or not, in the same form as in [`POST /products`](#post-products).
 - `404` with code `product_not_found` when there is no product with this `id`.
+
+### `POST /products/:id/movements`
+
+Records a movement of the product: a receipt, which adds to its stock, or an issue, which takes from it. Takes a JSON body:
+
+| Field      | Rule                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `type`     | `"receipt"` or `"issue"`                                                                                                                                     |
+| `quantity` | a number greater than 0 and at most 1000000, with at most 3 decimal places for `kg`, `l` and `m` and none for `piece`; anything else is refused, not rounded |
+| `note`     | optional; at most 500 characters; spaces around it are removed, and a blank note or `null` counts as none                                                    |
+
+```sh
+curl localhost:3000/products/1/movements -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"receipt","quantity":2.5,"note":"Opening stock"}'
+```
+
+- `201 {"id":1,"type":"receipt","quantity":2.5,"note":"Opening stock","createdAt":"2026-01-01T00:00:00.000Z","recordedBy":{"id":1,"displayName":"Administrator"}}` with the new movement. `note` is `null` if there is none. The author is always the signed-in employee and the time is the server's; other values in the body are ignored.
+- `400` with code `invalid_input` when the body is invalid. The message names every invalid field.
+- `404` with code `product_not_found` when there is no product with this `id`.
+- `409` with code `insufficient_stock` when an issue is larger than the stock. The message gives the available quantity. Nothing is recorded.
+
+Movements cannot be changed or deleted. To correct a mistake, record an opposite movement of the same quantity and say in its `note` what it corrects: an issue for a mistaken receipt, a receipt for a mistaken issue. Then record the right movement, if there is one. A mistaken receipt can be corrected this way only while enough of the product is still in stock.
 
 ### Errors
 
@@ -246,7 +269,9 @@ src/
   initial-administrator.ts  creates the first employee at startup
   passwords.ts              password hashing
   password-changes.ts       changing and resetting passwords
-  products.ts               product data and its rules
+  products.ts               product data, its rules and the stock
+  movements.ts              recording receipts and issues
+  quantities.ts             quantities as the database keeps them
   input.ts                  checks request bodies and reads ids from paths
   sessions.ts               session tokens and lifetime
   db/client.ts    opens the database and runs migrations

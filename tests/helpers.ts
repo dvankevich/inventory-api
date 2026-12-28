@@ -105,6 +105,19 @@ export function getProduct(app: Express, token: string, id: number | string) {
     .set("Authorization", `Bearer ${token}`);
 }
 
+/** Sends a request to record a movement of a product. */
+export function postMovement(
+  app: Express,
+  token: string,
+  productId: number | string,
+  body: object,
+) {
+  return request(app)
+    .post(`/products/${productId}/movements`)
+    .set("Authorization", `Bearer ${token}`)
+    .send(body);
+}
+
 /** Uses the session and returns the response status. */
 export async function useSession(app: Express, token: string) {
   const res = await request(app)

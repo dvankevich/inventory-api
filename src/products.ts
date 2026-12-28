@@ -1,8 +1,12 @@
-import { eq } from "drizzle-orm";
+import { eq, getTableColumns, sql } from "drizzle-orm";
 import type { Db } from "./db/client.js";
-import { products } from "./db/schema.js";
+import { movements, products } from "./db/schema.js";
+import { fromThousandths } from "./quantities.js";
 
-export type Product = typeof products.$inferSelect;
+export type Product = typeof products.$inferSelect & {
+  /** All receipts minus all issues. */
+  stock: number;
+};
 
 /** The form in which SKUs are stored and compared. */
 function normalizeSku(sku: string) {
@@ -42,7 +46,7 @@ export function addProduct(
   { name, sku, unit }: NewProduct,
 ): Product | undefined {
   // Drizzle's type leaves out that a conflict returns no row.
-  return db
+  const row = db
     .insert(products)
     .values({
       sku: normalizeSku(sku),
@@ -52,12 +56,33 @@ export function addProduct(
     })
     .onConflictDoNothing({ target: products.sku })
     .returning()
-    .get() as Product | undefined;
+    .get() as typeof products.$inferSelect | undefined;
+  return row && { ...row, stock: 0 };
+}
+
+/** Selects products together with their stock. */
+function selectProducts(db: Pick<Db, "select">) {
+  const { type, quantity } = movements;
+  const stock = sql`coalesce(sum(case ${type} when 'receipt' then ${quantity} when 'issue' then -${quantity} end), 0)`;
+  return (
+    db
+      .select({
+        ...getTableColumns(products),
+        stock: stock.mapWith(fromThousandths),
+      })
+      .from(products)
+      // Keeps products without movements.
+      .leftJoin(movements, eq(movements.productId, products.id))
+      .groupBy(products.id)
+  );
 }
 
 /** The product with this id, active or not. */
-export function findProduct(db: Db, id: number): Product | undefined {
-  return db.select().from(products).where(eq(products.id, id)).get();
+export function findProduct(
+  db: Pick<Db, "select">,
+  id: number,
+): Product | undefined {
+  return selectProducts(db).where(eq(products.id, id)).get();
 }
 
 // SQLite cannot sort Cyrillic letters correctly.
@@ -68,9 +93,7 @@ const { compare } = new Intl.Collator("uk");
  * name are in the order they were added.
  */
 export function listProducts(db: Db): Product[] {
-  return db
-    .select()
-    .from(products)
+  return selectProducts(db)
     .where(eq(products.active, true))
     .orderBy(products.id)
     .all()

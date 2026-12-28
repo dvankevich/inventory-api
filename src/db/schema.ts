@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const employees = sqliteTable("employees", {
   id: integer("id").primaryKey(),
@@ -31,3 +31,25 @@ export const products = sqliteTable("products", {
   active: integer("active", { mode: "boolean" }).notNull().default(true),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+/** Rows are only ever added; see ADR-0002. */
+export const movements = sqliteTable(
+  "movements",
+  {
+    id: integer("id").primaryKey(),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id),
+    type: text("type", { enum: ["receipt", "issue"] }).notNull(),
+    /** In thousandths of the product's unit, so that sums are exact. */
+    quantity: integer("quantity").notNull(),
+    note: text("note"),
+    employeeId: integer("employee_id")
+      .notNull()
+      .references(() => employees.id),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("movements_product_id_id_index").on(table.productId, table.id),
+  ],
+);

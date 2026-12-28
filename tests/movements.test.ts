@@ -5,6 +5,7 @@ import {
   administrator,
   createAppWithStorekeeper,
   createTestApp,
+  getMovements,
   getProduct,
   getProducts,
   patchEmployee,
@@ -31,6 +32,12 @@ async function createAppWithProduct(unit = "kg") {
 
 async function getStock(app: Express, token: string, id = 1) {
   return (await getProduct(app, token, id)).body.stock as unknown;
+}
+
+/** Checks that the product with id 1 has neither stock nor movements. */
+async function expectNothingRecorded(app: Express, token: string) {
+  expect(await getStock(app, token)).toBe(0);
+  expect((await getMovements(app, token, 1)).body).toEqual([]);
 }
 
 describe("POST /products/:id/movements", () => {
@@ -186,7 +193,7 @@ describe("the quantity", () => {
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe("invalid_input");
     expect(res.body.error.message).toMatch(/^quantity must/);
-    expect(await getStock(app, token)).toBe(0);
+    await expectNothingRecorded(app, token);
   });
 });
 
@@ -244,7 +251,7 @@ describe("POST /products/:id/movements with invalid input", () => {
       expect(res.body.error.code).toBe("invalid_input");
       const message: string = res.body.error.message;
       expect(message.match(/\w+(?= must)/g)).toEqual(fields);
-      expect(await getStock(app, token)).toBe(0);
+      await expectNothingRecorded(app, token);
     },
   );
 
@@ -257,6 +264,7 @@ describe("POST /products/:id/movements with invalid input", () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe("invalid_input");
+    await expectNothingRecorded(app, token);
   });
 
   it.each(["2", "0", "0x1", "FL-1"])(
@@ -271,7 +279,7 @@ describe("POST /products/:id/movements with invalid input", () => {
 
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe("product_not_found");
-      expect(await getStock(app, token)).toBe(0);
+      await expectNothingRecorded(app, token);
     },
   );
 });
@@ -334,7 +342,7 @@ describe("access to movements", () => {
       .send({ type: "receipt", quantity: 1 });
 
     expect(res.status).toBe(401);
-    expect(await getStock(app, token)).toBe(0);
+    await expectNothingRecorded(app, token);
   });
 
   it("is refused to an employee deactivated while sending a movement", async () => {
@@ -354,6 +362,6 @@ describe("access to movements", () => {
     );
 
     expect(status).toBe(401);
-    expect(await getStock(app, token)).toBe(0);
+    await expectNothingRecorded(app, token);
   });
 });

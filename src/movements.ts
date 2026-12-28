@@ -1,5 +1,6 @@
+import { and, desc, eq, lt } from "drizzle-orm";
 import type { Db } from "./db/client.js";
-import { movements } from "./db/schema.js";
+import { employees, movements } from "./db/schema.js";
 import type { Employee } from "./employees.js";
 import { findProduct, type Product } from "./products.js";
 import { fromThousandths, toThousandths } from "./quantities.js";
@@ -17,6 +18,20 @@ export interface NewMovement {
   type: MovementRow["type"];
   quantity: number;
   note?: string | null;
+}
+
+function toMovement(
+  row: MovementRow,
+  { id, displayName }: Movement["recordedBy"],
+): Movement {
+  return {
+    id: row.id,
+    type: row.type,
+    quantity: fromThousandths(row.quantity),
+    note: row.note,
+    createdAt: row.createdAt,
+    recordedBy: { id, displayName },
+  };
 }
 
 // The rules for movement fields. Each function returns what is wrong with the
@@ -54,6 +69,13 @@ export function noteProblem(value: string) {
     : "must be at most 500 characters long";
 }
 
+/** The rule for a movement's id in a query, where values are strings. */
+export function movementIdProblem(value: string) {
+  return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))
+    ? undefined
+    : "must be a positive whole number";
+}
+
 /**
  * Records a movement of the product, made now by the employee, from values that
  * follow the rules above. Records nothing and returns the stock if an issue is
@@ -62,7 +84,7 @@ export function noteProblem(value: string) {
 export function recordMovement(
   db: Db,
   productId: number,
-  { id: employeeId, displayName }: Employee,
+  employee: Employee,
   { type, quantity, note }: NewMovement,
 ): Movement | { available: number } {
   return db.transaction((tx) => {
@@ -79,18 +101,41 @@ export function recordMovement(
         type,
         quantity: toThousandths(quantity),
         note: note?.trim() || null,
-        employeeId,
+        employeeId: employee.id,
         createdAt: new Date(),
       })
       .returning()
       .get();
-    return {
-      id: row.id,
-      type: row.type,
-      quantity: fromThousandths(row.quantity),
-      note: row.note,
-      createdAt: row.createdAt,
-      recordedBy: { id: employeeId, displayName },
-    };
+    return toMovement(row, employee);
   });
+}
+
+const pageSize = 100;
+
+/**
+ * One page of the product's movements, newest first. If `before` is given,
+ * only those older than the movement with that id.
+ */
+export function listMovements(
+  db: Db,
+  productId: number,
+  before?: number,
+): Movement[] {
+  return db
+    .select({
+      movement: movements,
+      recordedBy: { id: employees.id, displayName: employees.displayName },
+    })
+    .from(movements)
+    .innerJoin(employees, eq(employees.id, movements.employeeId))
+    .where(
+      and(
+        eq(movements.productId, productId),
+        before === undefined ? undefined : lt(movements.id, before),
+      ),
+    )
+    .orderBy(desc(movements.id))
+    .limit(pageSize)
+    .all()
+    .map(({ movement, recordedBy }) => toMovement(movement, recordedBy));
 }

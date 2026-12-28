@@ -23,10 +23,10 @@ export function stringRule(rule: (value: string) => string | undefined): Rule {
 export function checkFields(
   res: Response,
   rules: [name: string, rule: Rule][],
-  body: Record<string, unknown>,
+  values: Record<string, unknown>,
 ) {
   const problems = rules.flatMap(([name, rule]) => {
-    const problem = rule(body[name]);
+    const problem = rule(values[name]);
     return problem ? [`${name} ${problem}`] : [];
   });
   if (problems.length === 0) {

@@ -10,6 +10,8 @@ import {
   stringRule,
 } from "../input.js";
 import {
+  listMovements,
+  movementIdProblem,
   type NewMovement,
   noteProblem,
   quantityProblem,
@@ -43,6 +45,15 @@ function newMovementRules(
     note: (value) => (value == null ? undefined : noteRule(value)),
   };
 }
+
+const movementIdRule = stringRule(movementIdProblem);
+
+const historyRules: [string, Rule][] = [
+  [
+    "before",
+    (value) => (value === undefined ? undefined : movementIdRule(value)),
+  ],
+];
 
 function sendProductNotFound(res: Response) {
   sendError(res, 404, "product_not_found", "Product not found");
@@ -78,6 +89,21 @@ export function productsRouter(db: Db, publicOrigin: string) {
       return;
     }
     res.status(200).json(product);
+  });
+
+  router.get("/products/:id/movements", (req, res) => {
+    const product = findProduct(db, idFromPath(req));
+    if (!product) {
+      sendProductNotFound(res);
+      return;
+    }
+    if (!checkFields(res, historyRules, req.query)) {
+      return;
+    }
+    const { before } = req.query as { before?: string };
+    res
+      .status(200)
+      .json(listMovements(db, product.id, before ? Number(before) : undefined));
   });
 
   router.post(

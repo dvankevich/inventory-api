@@ -118,6 +118,19 @@ export function postMovement(
     .send(body);
 }
 
+/** Sends a request to list a product's movements. */
+export function getMovements(
+  app: Express,
+  token: string,
+  productId: number | string,
+  query: Record<string, unknown> = {},
+) {
+  return request(app)
+    .get(`/products/${productId}/movements`)
+    .query(query)
+    .set("Authorization", `Bearer ${token}`);
+}
+
 /** Uses the session and returns the response status. */
 export async function useSession(app: Express, token: string) {
   const res = await request(app)

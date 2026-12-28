@@ -225,6 +225,16 @@ curl localhost:3000/products -H 'Authorization: Bearer <token>' \
 - `200` with the product, active or not, in the same form as in [`POST /products`](#post-products).
 - `404` with code `product_not_found` when there is no product with this `id`.
 
+### `GET /products/:id/movements`
+
+The history of the product's movements, whether the product is active or not.
+
+- `200` with an array of up to 100 movements, newest first. Each has the same fields as in [`POST /products/:id/movements`](#post-productsidmovements). `recordedBy` shows the employee's current display name, also after they are deactivated.
+- `400` with code `invalid_input` when `before` is not a positive whole number.
+- `404` with code `product_not_found` when there is no product with this `id`.
+
+To get older movements, pass the `id` of the last one received as `before`, for example `GET /products/1/movements?before=42`, and repeat until the array is empty. Movements recorded in the meantime do not shift the pages.
+
 ### `POST /products/:id/movements`
 
 Records a movement of the product: a receipt, which adds to its stock, or an issue, which takes from it. Takes a JSON body:
@@ -270,9 +280,9 @@ src/
   passwords.ts              password hashing
   password-changes.ts       changing and resetting passwords
   products.ts               product data, its rules and the stock
-  movements.ts              recording receipts and issues
+  movements.ts              movement data and its rules
   quantities.ts             quantities as the database keeps them
-  input.ts                  checks request bodies and reads ids from paths
+  input.ts                  checks request bodies and queries, reads ids from paths
   sessions.ts               session tokens and lifetime
   db/client.ts    opens the database and runs migrations
   db/schema.ts    Drizzle table definitions

@@ -6,6 +6,7 @@ import {
   getProduct,
   getProducts,
   patchEmployee,
+  patchProduct,
   postProduct,
   sendSlowly,
   signIn,
@@ -154,6 +155,22 @@ describe("POST /products with a taken SKU", () => {
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("sku_taken");
     expect((await getProducts(app, token)).body).toEqual([product]);
+  });
+
+  it("gives 409 for the SKU of a deactivated product and adds nothing", async () => {
+    const { app, token } = await signInToTestApp();
+    await postProduct(app, token, flour);
+    const { body: product } = await patchProduct(app, token, 1, {
+      active: false,
+    });
+
+    const res = await postProduct(app, token, { ...flour, name: "Рис" });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("sku_taken");
+    expect((await getProducts(app, token)).body).toEqual([]);
+    const deactivated = await getProducts(app, token, { active: "false" });
+    expect(deactivated.body).toEqual([product]);
   });
 });
 

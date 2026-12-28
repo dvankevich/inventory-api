@@ -1,3 +1,4 @@
+import type { Express } from "express";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import {
@@ -23,6 +24,17 @@ async function createAppWithProducts() {
   const { body: before } = await postProduct(app, token, flour);
   await postProduct(app, token, { name: "Їжа", sku: "Ї-1", unit: "piece" });
   return { app, token, before };
+}
+
+/** Both products, with their stock and their movements. */
+async function getRecords(app: Express, token: string) {
+  const records = [];
+  for (const id of [1, 2]) {
+    const { body: product } = await getProduct(app, token, id);
+    const { body: movements } = await getMovements(app, token, id);
+    records.push({ product, movements });
+  }
+  return records;
 }
 
 describe("PATCH /products/:id", () => {
@@ -67,17 +79,21 @@ describe("PATCH /products/:id", () => {
     ["one invalid field of two", { name: "Рис", active: 0 }],
     ["a field that cannot be changed", { name: "Рис", stock: 5 }],
   ])("gives 400 for %s and changes nothing", async (_name, body) => {
-    const { app, token, before } = await createAppWithProducts();
+    const { app, token } = await createAppWithProducts();
+    await postMovement(app, token, 1, { type: "receipt", quantity: 2 });
+    const records = await getRecords(app, token);
 
     const res = await patchProduct(app, token, 1, body);
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe("invalid_input");
-    expect((await getProduct(app, token, 1)).body).toEqual(before);
+    expect(await getRecords(app, token)).toEqual(records);
   });
 
-  it("gives 400 without a body", async () => {
+  it("gives 400 without a body and changes nothing", async () => {
     const { app, token } = await createAppWithProducts();
+    await postMovement(app, token, 1, { type: "receipt", quantity: 2 });
+    const records = await getRecords(app, token);
 
     const res = await request(app)
       .patch("/products/1")
@@ -85,17 +101,21 @@ describe("PATCH /products/:id", () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe("invalid_input");
+    expect(await getRecords(app, token)).toEqual(records);
   });
 
   it.each(["3", "0", "0x1", "FL-1"])(
-    "gives 404 for an unknown product: %s",
+    "gives 404 for an unknown product and changes nothing: %s",
     async (id) => {
       const { app, token } = await createAppWithProducts();
+      await postMovement(app, token, 1, { type: "receipt", quantity: 2 });
+      const records = await getRecords(app, token);
 
       const res = await patchProduct(app, token, id, { name: "Рис" });
 
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe("product_not_found");
+      expect(await getRecords(app, token)).toEqual(records);
     },
   );
 });
@@ -104,8 +124,10 @@ describe("changing the SKU", () => {
   it.each([true, false])(
     "to that of another product gives 409 and changes nothing (active: %j)",
     async (active) => {
-      const { app, token, before } = await createAppWithProducts();
+      const { app, token } = await createAppWithProducts();
+      await postMovement(app, token, 1, { type: "receipt", quantity: 2 });
       await patchProduct(app, token, 2, { active });
+      const records = await getRecords(app, token);
 
       const res = await patchProduct(app, token, 1, {
         name: "Рис",
@@ -114,7 +136,7 @@ describe("changing the SKU", () => {
 
       expect(res.status).toBe(409);
       expect(res.body.error.code).toBe("sku_taken");
-      expect((await getProduct(app, token, 1)).body).toEqual(before);
+      expect(await getRecords(app, token)).toEqual(records);
     },
   );
 
@@ -137,13 +159,14 @@ describe("a product with movements but no stock", () => {
   }
 
   it("keeps its unit: another gives 409 and changes nothing", async () => {
-    const { app, token, before } = await createAppWithMovements();
+    const { app, token } = await createAppWithMovements();
+    const records = await getRecords(app, token);
 
     const res = await patchProduct(app, token, 1, { name: "Рис", unit: "l" });
 
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("product_has_movements");
-    expect((await getProduct(app, token, 1)).body).toEqual(before);
+    expect(await getRecords(app, token)).toEqual(records);
   });
 
   it("accepts the unit it already has, and other changes", async () => {
@@ -159,8 +182,9 @@ describe("a product with movements but no stock", () => {
 
 describe("a product with stock", () => {
   it("cannot be deactivated: gives 409 and changes nothing", async () => {
-    const { app, token, before } = await createAppWithProducts();
+    const { app, token } = await createAppWithProducts();
     await postMovement(app, token, 1, { type: "receipt", quantity: 0.001 });
+    const records = await getRecords(app, token);
 
     const res = await patchProduct(app, token, 1, {
       name: "Рис",
@@ -169,8 +193,7 @@ describe("a product with stock", () => {
 
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("product_has_stock");
-    const { body: after } = await getProduct(app, token, 1);
-    expect(after).toEqual({ ...before, stock: 0.001 });
+    expect(await getRecords(app, token)).toEqual(records);
   });
 
   it("is returned with its stock after other changes", async () => {
@@ -278,12 +301,14 @@ describe("access to product changes", () => {
   });
 
   it("requires authentication", async () => {
-    const { app, token, before } = await createAppWithProducts();
+    const { app, token } = await createAppWithProducts();
+    await postMovement(app, token, 1, { type: "receipt", quantity: 2 });
+    const records = await getRecords(app, token);
 
     const res = await request(app).patch("/products/1").send({ name: "Рис" });
 
     expect(res.status).toBe(401);
-    expect((await getProduct(app, token, 1)).body).toEqual(before);
+    expect(await getRecords(app, token)).toEqual(records);
   });
 
   it("is refused to an employee deactivated while sending a change", async () => {

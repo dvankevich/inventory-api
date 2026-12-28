@@ -198,7 +198,10 @@ Only for administrators. Resets the password of an employee, for example one who
 
 ### `GET /products`
 
-- `200` with an array of the active products, sorted by name in Ukrainian alphabetical order. Each has the same fields as in [`POST /products`](#post-products), including `stock`. Products with zero stock are listed too.
+Lists the active products, or with `?active=false` only the deactivated ones. `?active=true` is the same as no parameter.
+
+- `200` with an array of the products, sorted by name in Ukrainian alphabetical order. Each has the same fields as in [`POST /products`](#post-products), including `stock`. Products with zero stock are listed too.
+- `400` with code `invalid_input` when `active` is neither `true` nor `false`.
 
 ### `POST /products`
 
@@ -224,6 +227,28 @@ curl localhost:3000/products -H 'Authorization: Bearer <token>' \
 
 - `200` with the product, active or not, in the same form as in [`POST /products`](#post-products).
 - `404` with code `product_not_found` when there is no product with this `id`.
+
+### `PATCH /products/:id`
+
+Changes a product. Takes a JSON body with at least one of these fields; the rest stay as they are:
+
+| Field    | Rule                                                                                                  |
+| -------- | ----------------------------------------------------------------------------------------------------- |
+| `name`   | as in [`POST /products`](#post-products)                                                              |
+| `sku`    | as in [`POST /products`](#post-products)                                                              |
+| `unit`   | as in [`POST /products`](#post-products); cannot change once the product has movements                |
+| `active` | `false` deactivates the product, which is possible only when its stock is zero; `true` reactivates it |
+
+A deactivated product accepts no movements until it is reactivated. It can still be opened and changed, and its history stays available.
+
+- `200` with the changed product, in the same form as in [`POST /products`](#post-products).
+- `400` with code `invalid_input` when the body is invalid, or has any other field, such as `stock`.
+- `404` with code `product_not_found` when there is no product with this `id`.
+- `409` with code `sku_taken` when another product, even a deactivated one, has the SKU.
+- `409` with code `product_has_movements` when the unit of a product with movements would change. Sending the unit it already has is not a change.
+- `409` with code `product_has_stock` when a product with stock would be deactivated.
+
+When a request is refused, none of its fields are changed. Products cannot be deleted, only deactivated.
 
 ### `GET /products/:id/movements`
 
@@ -254,6 +279,7 @@ curl localhost:3000/products/1/movements -H 'Authorization: Bearer <token>' \
 - `201 {"id":1,"type":"receipt","quantity":2.5,"note":"Opening stock","createdAt":"2026-01-01T00:00:00.000Z","recordedBy":{"id":1,"displayName":"Administrator"}}` with the new movement. `note` is `null` if there is none. The author is always the signed-in employee and the time is the server's; other values in the body are ignored.
 - `400` with code `invalid_input` when the body is invalid. The message names every invalid field.
 - `404` with code `product_not_found` when there is no product with this `id`.
+- `409` with code `product_deactivated` when the product is deactivated. Nothing is recorded.
 - `409` with code `insufficient_stock` when an issue is larger than the stock. The message gives the available quantity. Nothing is recorded.
 
 Movements cannot be changed or deleted. To correct a mistake, record an opposite movement of the same quantity and say in its `note` what it corrects: an issue for a mistaken receipt, a receipt for a mistaken issue. Then record the right movement, if there is one. A mistaken receipt can be corrected this way only while enough of the product is still in stock.

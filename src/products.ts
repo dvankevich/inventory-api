@@ -1,4 +1,4 @@
-import { eq, getTableColumns, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, ne, sql } from "drizzle-orm";
 import type { Db } from "./db/client.js";
 import { movements, products } from "./db/schema.js";
 import { fromThousandths } from "./quantities.js";
@@ -89,13 +89,70 @@ export function findProduct(
 const { compare } = new Intl.Collator("uk");
 
 /**
- * Active products by name in Ukrainian alphabetical order. Those with the same
- * name are in the order they were added.
+ * Active or deactivated products by name in Ukrainian alphabetical order. Those
+ * with the same name are in the order they were added.
  */
-export function listProducts(db: Db): Product[] {
+export function listProducts(db: Db, active: boolean): Product[] {
   return selectProducts(db)
-    .where(eq(products.active, true))
+    .where(eq(products.active, active))
     .orderBy(products.id)
     .all()
     .sort((a, b) => compare(a.name, b.name));
+}
+
+/** What can be changed about a product. */
+export type ProductChanges = Partial<
+  Pick<Product, "name" | "sku" | "unit" | "active">
+>;
+
+/**
+ * Changes the given fields to values that follow the rules above. Changes
+ * nothing if there is no such product, if another product has the SKU, if the
+ * unit of a product with movements would change, or if a product with stock
+ * would be deactivated.
+ */
+export function changeProduct(
+  db: Db,
+  id: number,
+  { name, sku, unit, active }: ProductChanges,
+): Product | "not_found" | "sku_taken" | "has_movements" | "has_stock" {
+  return db.transaction((tx) => {
+    const before = findProduct(tx, id);
+    if (!before) {
+      return "not_found";
+    }
+    const after = {
+      name: name?.trim() ?? before.name,
+      sku: sku === undefined ? before.sku : normalizeSku(sku),
+      unit: unit ?? before.unit,
+      active: active ?? before.active,
+    };
+    const skuOwner = tx
+      .select({ id: products.id })
+      .from(products)
+      .where(and(eq(products.sku, after.sku), ne(products.id, id)))
+      .get();
+    if (skuOwner) {
+      return "sku_taken";
+    }
+    if (after.unit !== before.unit && hasMovements(tx, id)) {
+      return "has_movements";
+    }
+    if (!after.active && before.stock > 0) {
+      return "has_stock";
+    }
+
+    tx.update(products).set(after).where(eq(products.id, id)).run();
+    return { ...before, ...after };
+  });
+}
+
+function hasMovements(db: Pick<Db, "select">, productId: number) {
+  const movement = db
+    .select({ id: movements.id })
+    .from(movements)
+    .where(eq(movements.productId, productId))
+    .limit(1)
+    .get();
+  return movement !== undefined;
 }

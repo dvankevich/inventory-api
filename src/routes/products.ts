@@ -3,7 +3,9 @@ import { currentEmployee, requireAuthentication } from "../authentication.js";
 import type { Db } from "../db/client.js";
 import { sendError } from "../errors.js";
 import {
+  booleanRule,
   checkBody,
+  checkChanges,
   checkFields,
   idFromPath,
   type Rule,
@@ -20,11 +22,13 @@ import {
 } from "../movements.js";
 import {
   addProduct,
+  changeProduct,
   findProduct,
   listProducts,
   nameProblem,
   type NewProduct,
   type Product,
+  type ProductChanges,
   skuProblem,
   unitProblem,
 } from "../products.js";
@@ -33,6 +37,11 @@ const newProductRules: Record<keyof NewProduct, Rule> = {
   name: stringRule(nameProblem),
   sku: stringRule(skuProblem),
   unit: stringRule(unitProblem),
+};
+
+const changeRules: Record<keyof ProductChanges, Rule> = {
+  ...newProductRules,
+  active: booleanRule,
 };
 
 function newMovementRules(
@@ -45,6 +54,14 @@ function newMovementRules(
     note: (value) => (value == null ? undefined : noteRule(value)),
   };
 }
+
+const activeRule = stringRule((value) =>
+  ["true", "false"].includes(value) ? undefined : 'must be "true" or "false"',
+);
+
+const listRules: [string, Rule][] = [
+  ["active", (value) => (value === undefined ? undefined : activeRule(value))],
+];
 
 const movementIdRule = stringRule(movementIdProblem);
 
@@ -59,23 +76,30 @@ function sendProductNotFound(res: Response) {
   sendError(res, 404, "product_not_found", "Product not found");
 }
 
+function sendSkuTaken(res: Response) {
+  sendError(res, 409, "sku_taken", "SKU is already taken");
+}
+
 export function productsRouter(db: Db, publicOrigin: string) {
   const router = Router();
+  // The session may have ended while the body was arriving.
+  const readBody = [express.json(), requireAuthentication(db, publicOrigin)];
 
-  router.get("/products", (_req, res) => {
-    res.status(200).json(listProducts(db));
+  router.get("/products", (req, res) => {
+    if (!checkFields(res, listRules, req.query)) {
+      return;
+    }
+    res.status(200).json(listProducts(db, req.query.active !== "false"));
   });
 
   router.post(
     "/products",
-    express.json(),
-    // The session may have ended while the body was arriving.
-    requireAuthentication(db, publicOrigin),
+    readBody,
     checkBody(newProductRules),
     (req: Request, res: Response) => {
       const product = addProduct(db, req.body as NewProduct);
       if (!product) {
-        sendError(res, 409, "sku_taken", "SKU is already taken");
+        sendSkuTaken(res);
         return;
       }
       res.status(201).json(product);
@@ -90,6 +114,46 @@ export function productsRouter(db: Db, publicOrigin: string) {
     }
     res.status(200).json(product);
   });
+
+  router.patch(
+    "/products/:id",
+    readBody,
+    checkChanges(changeRules),
+    (req: Request<{ id: string }>, res: Response) => {
+      const result = changeProduct(
+        db,
+        idFromPath(req),
+        req.body as ProductChanges,
+      );
+      if (result === "not_found") {
+        sendProductNotFound(res);
+        return;
+      }
+      if (result === "sku_taken") {
+        sendSkuTaken(res);
+        return;
+      }
+      if (result === "has_movements") {
+        sendError(
+          res,
+          409,
+          "product_has_movements",
+          "The unit of a product with movements cannot be changed",
+        );
+        return;
+      }
+      if (result === "has_stock") {
+        sendError(
+          res,
+          409,
+          "product_has_stock",
+          "A product with stock cannot be deactivated",
+        );
+        return;
+      }
+      res.status(200).json(result);
+    },
+  );
 
   router.get("/products/:id/movements", (req, res) => {
     const product = findProduct(db, idFromPath(req));
@@ -108,9 +172,7 @@ export function productsRouter(db: Db, publicOrigin: string) {
 
   router.post(
     "/products/:id/movements",
-    express.json(),
-    // The session may have ended while the body was arriving.
-    requireAuthentication(db, publicOrigin),
+    readBody,
     (req: Request<{ id: string }>, res: Response) => {
       const product = findProduct(db, idFromPath(req));
       if (!product) {
@@ -127,6 +189,15 @@ export function productsRouter(db: Db, publicOrigin: string) {
         currentEmployee(res),
         req.body as NewMovement,
       );
+      if (result === "deactivated") {
+        sendError(
+          res,
+          409,
+          "product_deactivated",
+          "The product is deactivated and accepts no movements",
+        );
+        return;
+      }
       if ("available" in result) {
         sendError(
           res,

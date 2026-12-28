@@ -78,21 +78,22 @@ export function movementIdProblem(value: string) {
 
 /**
  * Records a movement of the product, made now by the employee, from values that
- * follow the rules above. Records nothing and returns the stock if an issue is
- * larger than it.
+ * follow the rules above. Records nothing if the product is deactivated, or if
+ * an issue is larger than the stock, which is then returned.
  */
 export function recordMovement(
   db: Db,
   productId: number,
   employee: Employee,
   { type, quantity, note }: NewMovement,
-): Movement | { available: number } {
+): Movement | "deactivated" | { available: number } {
   return db.transaction((tx) => {
-    if (type === "issue") {
-      const available = findProduct(tx, productId)?.stock ?? 0;
-      if (quantity > available) {
-        return { available };
-      }
+    const product = findProduct(tx, productId);
+    if (!product?.active) {
+      return "deactivated";
+    }
+    if (type === "issue" && quantity > product.stock) {
+      return { available: product.stock };
     }
     const row = tx
       .insert(movements)

@@ -93,9 +93,29 @@ export function postProduct(app: Express, token: string, body: object) {
     .send(body);
 }
 
+/** Sends a request to change a product. */
+export function patchProduct(
+  app: Express,
+  token: string,
+  id: number | string,
+  body: object,
+) {
+  return request(app)
+    .patch(`/products/${id}`)
+    .set("Authorization", `Bearer ${token}`)
+    .send(body);
+}
+
 /** Sends a request to list the products. */
-export function getProducts(app: Express, token: string) {
-  return request(app).get("/products").set("Authorization", `Bearer ${token}`);
+export function getProducts(
+  app: Express,
+  token: string,
+  query: Record<string, unknown> = {},
+) {
+  return request(app)
+    .get("/products")
+    .query(query)
+    .set("Authorization", `Bearer ${token}`);
 }
 
 /** Sends a request to open a product. */

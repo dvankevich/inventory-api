@@ -1,16 +1,10 @@
-import express, {
-  type Request,
-  type RequestHandler,
-  type Response,
-  Router,
-} from "express";
+import express, { type Request, type Response, Router } from "express";
 import {
   requireAdministrator,
   requireAuthentication,
 } from "../authentication.js";
 import type { Db } from "../db/client.js";
 import {
-  activeProblem,
   addEmployee,
   changeEmployee,
   displayNameProblem,
@@ -23,8 +17,9 @@ import {
 } from "../employees.js";
 import { sendError } from "../errors.js";
 import {
+  booleanRule,
   checkBody,
-  checkFields,
+  checkChanges,
   idFromPath,
   type Rule,
   stringRule,
@@ -41,33 +36,7 @@ const newEmployeeRules: Record<keyof NewEmployee, Rule> = {
 const changeRules: Record<keyof EmployeeChanges, Rule> = {
   displayName: newEmployeeRules.displayName,
   role: newEmployeeRules.role,
-  active: activeProblem,
-};
-
-/**
- * Lets a request through only if its body is an `EmployeeChanges` with at least
- * one field. Other fields are refused rather than ignored, so that nobody
- * believes they were changed.
- */
-const checkEmployeeChanges: RequestHandler = (req, res, next) => {
-  const body = req.body ?? {};
-  const names = Object.keys(body);
-  const given = Object.entries(changeRules).filter(([name]) =>
-    names.includes(name),
-  );
-  if (given.length === 0 || given.length < names.length) {
-    const allowed = Object.keys(changeRules).join(", ");
-    sendError(
-      res,
-      400,
-      "invalid_input",
-      `The body must have at least one of these fields and no others: ${allowed}`,
-    );
-    return;
-  }
-  if (checkFields(res, given, body)) {
-    next();
-  }
+  active: booleanRule,
 };
 
 function sendEmployeeNotFound(res: Response) {
@@ -107,7 +76,7 @@ export function employeesRouter(db: Db, publicOrigin: string) {
   router.patch(
     "/employees/:id",
     readBody,
-    checkEmployeeChanges,
+    checkChanges(changeRules),
     (req: Request<{ id: string }>, res: Response) => {
       const result = changeEmployee(
         db,

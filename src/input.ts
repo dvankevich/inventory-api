@@ -16,6 +16,9 @@ export function stringRule(rule: (value: string) => string | undefined): Rule {
     typeof value === "string" ? rule(value) : "must be a string";
 }
 
+export const booleanRule: Rule = (value) =>
+  typeof value === "boolean" ? undefined : "must be true or false";
+
 /**
  * Whether the fields follow the rules. Otherwise a 400 that names every invalid
  * field has been sent.
@@ -40,6 +43,34 @@ export function checkFields(
 export function checkBody(rules: Record<string, Rule>): RequestHandler {
   return (req, res, next) => {
     if (checkFields(res, Object.entries(rules), req.body ?? {})) {
+      next();
+    }
+  };
+}
+
+/**
+ * Lets a request through only if its body has at least one of the fields that
+ * have a rule, and each follows its rule. Other fields are refused rather than
+ * ignored, so that nobody believes they were changed.
+ */
+export function checkChanges(rules: Record<string, Rule>): RequestHandler {
+  return (req, res, next) => {
+    const body = req.body ?? {};
+    const names = Object.keys(body);
+    const given = Object.entries(rules).filter(([name]) =>
+      names.includes(name),
+    );
+    if (given.length === 0 || given.length < names.length) {
+      const allowed = Object.keys(rules).join(", ");
+      sendError(
+        res,
+        400,
+        "invalid_input",
+        `The body must have at least one of these fields and no others: ${allowed}`,
+      );
+      return;
+    }
+    if (checkFields(res, given, body)) {
       next();
     }
   };

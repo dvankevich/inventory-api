@@ -53,10 +53,6 @@ export function roleProblem(value: string) {
     : `must be ${roles.map((role) => `"${role}"`).join(" or ")}`;
 }
 
-export function activeProblem(value: unknown) {
-  return typeof value === "boolean" ? undefined : "must be true or false";
-}
-
 export interface NewEmployee {
   username: string;
   displayName: string;

@@ -2,7 +2,7 @@
 
 Inventory management API for a small shop.
 
-An Express server with a SQLite database (via Drizzle). Employees sign in and get a session; there is no stock functionality yet. Terms are defined in `GLOSSARY.md`.
+An Express server with a SQLite database (via Drizzle). Employees sign in and keep a list of the products the warehouse works with. Terms are defined in `GLOSSARY.md`.
 
 ## Stack
 
@@ -196,6 +196,35 @@ Only for administrators. Resets the password of an employee, for example one who
 - `400` with code `invalid_input` when the body is invalid.
 - `404` with code `employee_not_found` when there is no employee with this `id`.
 
+### `GET /products`
+
+- `200` with an array of the active products, sorted by name in Ukrainian alphabetical order. Each has the same fields as in [`POST /products`](#post-products).
+
+### `POST /products`
+
+Adds an active product. Takes a JSON body in which every field is required:
+
+| Field  | Rule                                                                                                                                                                    |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name` | must not be blank; spaces around it are removed; several products can have the same name                                                                                |
+| `sku`  | 1 to 64 letters of any alphabet, digits, `.`, `_`, `-` and `/`, without spaces; stored in upper case and Unicode NFC; unique regardless of letter case and Unicode form |
+| `unit` | `"piece"`, `"kg"`, `"l"` or `"m"`                                                                                                                                       |
+
+```sh
+curl localhost:3000/products -H 'Authorization: Bearer <token>' \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Борошно","sku":"fl-1","unit":"kg"}'
+```
+
+- `201 {"id":1,"sku":"FL-1","name":"Борошно","unit":"kg","active":true,"createdAt":"2026-01-01T00:00:00.000Z"}` with the new product.
+- `400` with code `invalid_input` when the body is invalid. The message names every invalid field.
+- `409` with code `sku_taken` when another product, even a deactivated one, has the SKU.
+
+### `GET /products/:id`
+
+- `200` with the product, active or not, in the same form as in [`POST /products`](#post-products).
+- `404` with code `product_not_found` when there is no product with this `id`.
+
 ### Errors
 
 Unknown routes return `404 {"error":{"code":"not_found","message":"..."}}` to signed-in employees, except that a storekeeper gets `403` under `/employees`; see [Roles](#roles). Requests that cannot be read, such as malformed JSON, return a 4xx status with code `invalid_input`. Unhandled errors return `500 {"error":{"code":"internal","message":"Internal Server Error"}}`.
@@ -217,7 +246,8 @@ src/
   initial-administrator.ts  creates the first employee at startup
   passwords.ts              password hashing
   password-changes.ts       changing and resetting passwords
-  input.ts                  checks the fields of request bodies
+  products.ts               product data and its rules
+  input.ts                  checks request bodies and reads ids from paths
   sessions.ts               session tokens and lifetime
   db/client.ts    opens the database and runs migrations
   db/schema.ts    Drizzle table definitions

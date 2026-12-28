@@ -1,5 +1,11 @@
-import type { RequestHandler, Response } from "express";
+import type { Request, RequestHandler, Response } from "express";
 import { sendError } from "./errors.js";
+
+/** The id in the path. NaN, which no record has, if it is not a number. */
+export function idFromPath(req: Request<{ id: string }>) {
+  // Digits only: `Number` would also accept forms such as "0x2".
+  return /^\d+$/.test(req.params.id) ? Number(req.params.id) : NaN;
+}
 
 /** Returns what is wrong with the value, or undefined if it is valid. */
 export type Rule = (value: unknown) => string | undefined;

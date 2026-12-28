@@ -21,3 +21,13 @@ export const sessions = sqliteTable("sessions", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+export const products = sqliteTable("products", {
+  id: integer("id").primaryKey(),
+  /** Always stored in Unicode NFC and upper case. */
+  sku: text("sku").notNull().unique(),
+  name: text("name").notNull(),
+  unit: text("unit", { enum: ["piece", "kg", "l", "m"] }).notNull(),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+});

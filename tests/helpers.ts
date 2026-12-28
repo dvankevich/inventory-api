@@ -85,6 +85,26 @@ export function patchEmployee(
     .send(body);
 }
 
+/** Sends a request to add a product. */
+export function postProduct(app: Express, token: string, body: object) {
+  return request(app)
+    .post("/products")
+    .set("Authorization", `Bearer ${token}`)
+    .send(body);
+}
+
+/** Sends a request to list the products. */
+export function getProducts(app: Express, token: string) {
+  return request(app).get("/products").set("Authorization", `Bearer ${token}`);
+}
+
+/** Sends a request to open a product. */
+export function getProduct(app: Express, token: string, id: number | string) {
+  return request(app)
+    .get(`/products/${id}`)
+    .set("Authorization", `Bearer ${token}`);
+}
+
 /** Uses the session and returns the response status. */
 export async function useSession(app: Express, token: string) {
   const res = await request(app)

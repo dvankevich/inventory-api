@@ -8,6 +8,7 @@ import { healthRouter } from "./routes/health.js";
 import { loginRouter } from "./routes/login.js";
 import { logoutRouter } from "./routes/logout.js";
 import { meRouter } from "./routes/me.js";
+import { productsRouter } from "./routes/products.js";
 
 export function createApp(
   db: Db,
@@ -24,6 +25,7 @@ export function createApp(
   app.use(logoutRouter(db));
   app.use(meRouter(db, publicOrigin));
   app.use(employeesRouter(db, publicOrigin));
+  app.use(productsRouter(db, publicOrigin));
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;

@@ -22,7 +22,13 @@ import {
   usernameProblem,
 } from "../employees.js";
 import { sendError } from "../errors.js";
-import { checkBody, checkFields, type Rule, stringRule } from "../input.js";
+import {
+  checkBody,
+  checkFields,
+  idFromPath,
+  type Rule,
+  stringRule,
+} from "../input.js";
 import { resetPassword } from "../password-changes.js";
 
 const newEmployeeRules: Record<keyof NewEmployee, Rule> = {
@@ -63,12 +69,6 @@ const checkEmployeeChanges: RequestHandler = (req, res, next) => {
     next();
   }
 };
-
-/** The id in the path. NaN, which no employee has, if it is not a number. */
-function employeeId(req: Request<{ id: string }>) {
-  // Digits only: `Number` would also accept forms such as "0x2".
-  return /^\d+$/.test(req.params.id) ? Number(req.params.id) : NaN;
-}
 
 function sendEmployeeNotFound(res: Response) {
   sendError(res, 404, "employee_not_found", "Employee not found");
@@ -111,7 +111,7 @@ export function employeesRouter(db: Db, publicOrigin: string) {
     (req: Request<{ id: string }>, res: Response) => {
       const result = changeEmployee(
         db,
-        employeeId(req),
+        idFromPath(req),
         req.body as EmployeeChanges,
       );
       if (result === "not_found") {
@@ -137,7 +137,7 @@ export function employeesRouter(db: Db, publicOrigin: string) {
     checkBody({ password: newEmployeeRules.password }),
     async (req: Request<{ id: string }>, res: Response) => {
       const { password } = req.body as { password: string };
-      if (!(await resetPassword(db, employeeId(req), password))) {
+      if (!(await resetPassword(db, idFromPath(req), password))) {
         sendEmployeeNotFound(res);
         return;
       }
